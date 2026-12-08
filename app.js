@@ -1,20 +1,48 @@
 /**
  * app.js
- * לוח עריכה וסידור סצנות לספר - לוגיקה מרכזית
- * טעינה ישירה ומלאה מקובץ האקסל שבתיקיית הפרויקט: 'סצנות לספר.xlsx'
+ * לוח עריכה וסידור סצנות לספרים - לוגיקה מרכזית (תומך בריבוי ספרים)
  */
 
 (function () {
   'use strict';
 
-  // --- Storage Key (bumped to v15 for 174 recovered scenes) ---
-  const STORAGE_KEY = 'book_scenes_editor_v16';
+  // --- Storage Keys ---
+  const STORAGE_KEY = 'book_scenes_editor_v16'; // Legacy key kept for migration & backup mirror
+  const LIBRARY_STORAGE_KEY = 'book_scenes_library_v1';
+
+  // --- Built-in Book IDs ---
+  const BOOK_ID_TOFERET = 'toferet-hagorlot';
+  const BOOK_ID_VERONICA = 'shalom-veronica';
+
+  // --- Shared 8-Color Source Theme Palette (matches style.css) ---
+  const SOURCE_THEME_PALETTE = [
+    'source-theme-shira',
+    'source-theme-shara',
+    'source-theme-raphael',
+    'source-theme-salvatore',
+    'source-theme-souzette',
+    'source-theme-malka',
+    'source-theme-meir',
+    'source-theme-nissim'
+  ];
+
+  const VERONICA_DEFAULT_THEME_MAP = {
+    'ורוניקה (קונגרס)': 'source-theme-shira',
+    'ורוניקה': 'source-theme-shara',
+    'IM1': 'source-theme-raphael',
+    'טומי': 'source-theme-salvatore',
+    'נחיל הסוכנים': 'source-theme-souzette',
+    'טומי וורוניקה': 'source-theme-malka',
+    'קני הארפר': 'source-theme-meir',
+    'ME2': 'source-theme-nissim'
+  };
 
   // --- IndexedDB Database Manager for Durable Local Persistence ---
   const SceneDB = {
     DB_NAME: 'SceneFlowEditorDB',
     STORE_NAME: 'scenes_store',
     RECORD_KEY: 'active_sequence_v16',
+    LIBRARY_RECORD_KEY: 'books_library_v1',
     VERSION: 1,
 
     open() {
@@ -36,14 +64,14 @@
       });
     },
 
-    async save(scenes) {
+    async save(data, key = this.RECORD_KEY) {
       const db = await this.open();
       if (!db) return false;
       return new Promise((resolve) => {
         try {
           const tx = db.transaction(this.STORE_NAME, 'readwrite');
           const store = tx.objectStore(this.STORE_NAME);
-          store.put(scenes, this.RECORD_KEY);
+          store.put(data, key);
           tx.oncomplete = () => resolve(true);
           tx.onerror = () => resolve(false);
         } catch (e) {
@@ -52,20 +80,28 @@
       });
     },
 
-    async load() {
+    async load(key = this.RECORD_KEY) {
       const db = await this.open();
       if (!db) return null;
       return new Promise((resolve) => {
         try {
           const tx = db.transaction(this.STORE_NAME, 'readonly');
           const store = tx.objectStore(this.STORE_NAME);
-          const req = store.get(this.RECORD_KEY);
+          const req = store.get(key);
           req.onsuccess = () => resolve(req.result || null);
           req.onerror = () => resolve(null);
         } catch (e) {
           resolve(null);
         }
       });
+    },
+
+    async saveLibrary(library) {
+      return this.save(library, this.LIBRARY_RECORD_KEY);
+    },
+
+    async loadLibrary() {
+      return this.load(this.LIBRARY_RECORD_KEY);
     }
   };
 
@@ -206,6 +242,12 @@
 
   // --- Application State ---
   let state = {
+    library: {
+      version: 1,
+      activeBookId: BOOK_ID_TOFERET,
+      deletedBuiltinIds: [],
+      books: []
+    },
     scenes: [],
     originalScenes: [],
     viewMode: 'grid', // 'grid' | 'timeline' | 'compact'
@@ -219,7 +261,10 @@
       sources: []        // Array of selected sources (empty = all)
     },
     draggedId: null,
-    editingSceneId: null
+    editingSceneId: null,
+    pendingNewBookScenes: null,
+    pendingNewBookFileName: '',
+    updatingExcelBookId: null
   };
 
   /**
@@ -290,17 +335,315 @@
 
     // Export Modal
     exportModal: document.getElementById('exportModal'),
+    exportModalTitle: document.getElementById('exportModalTitle'),
     exportPreviewText: document.getElementById('exportPreviewText'),
     btnCopyFormatted: document.getElementById('btnCopyFormatted'),
     btnCopyCsv: document.getElementById('btnCopyCsv'),
     btnDownloadCsv: document.getElementById('btnDownloadCsv'),
     btnDownloadJson: document.getElementById('btnDownloadJson'),
 
+    // Multi-Book Library Elements
+    booksTabsContainer: document.getElementById('booksTabsContainer'),
+    activeBookHeading: document.getElementById('activeBookHeading'),
+    btnNewBook: document.getElementById('btnNewBook'),
+    btnManageBooks: document.getElementById('btnManageBooks'),
+    newBookModal: document.getElementById('newBookModal'),
+    newBookForm: document.getElementById('newBookForm'),
+    inputNewBookTitle: document.getElementById('inputNewBookTitle'),
+    newBookExcelDropzone: document.getElementById('newBookExcelDropzone'),
+    newBookExcelInput: document.getElementById('newBookExcelInput'),
+    btnPickNewBookExcel: document.getElementById('btnPickNewBookExcel'),
+    newBookExcelStatus: document.getElementById('newBookExcelStatus'),
+    manageBooksModal: document.getElementById('manageBooksModal'),
+    libraryBooksList: document.getElementById('libraryBooksList'),
+    updateBookExcelInput: document.getElementById('updateBookExcelInput'),
+    btnExportLibraryJson: document.getElementById('btnExportLibraryJson'),
+    btnImportLibraryJson: document.getElementById('btnImportLibraryJson'),
+    libraryBackupFileInput: document.getElementById('libraryBackupFileInput'),
+    btnNewBookFromLibrary: document.getElementById('btnNewBookFromLibrary'),
+
     toastContainer: document.getElementById('toastContainer')
   };
 
   // ==========================================================================
-  // Initialization & Excel Loading
+  // Multi-Book Helpers
+  // ==========================================================================
+  function getActiveBook() {
+    if (!state.library || !Array.isArray(state.library.books)) return null;
+    return state.library.books.find(b => b.id === state.library.activeBookId) || state.library.books[0] || null;
+  }
+
+  function getBookIdFromHash() {
+    const hash = window.location.hash || '';
+    const match = hash.match(/book=([^&]+)/);
+    return match ? decodeURIComponent(match[1]) : null;
+  }
+
+  function setBookHash(bookId) {
+    if (!bookId) return;
+    const newHash = `#book=${encodeURIComponent(bookId)}`;
+    if (window.location.hash !== newHash) {
+      try {
+        window.history.replaceState(null, '', newHash);
+      } catch (e) {
+        window.location.hash = newHash;
+      }
+    }
+  }
+
+  function generateBookId(title) {
+    const clean = (title || 'book')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 32);
+    let candidate = (clean && clean.length >= 2) ? clean : `book-${Date.now().toString(36)}`;
+    while (state.library.books.some(b => b.id === candidate)) {
+      candidate = `${candidate}-${Math.random().toString(36).slice(2, 6)}`;
+    }
+    return candidate;
+  }
+
+  function ensureBookThemeMap(book) {
+    if (!book) return;
+    if (!book.sourceThemeMap || typeof book.sourceThemeMap !== 'object') {
+      book.sourceThemeMap = {};
+    }
+    if (book.id === BOOK_ID_VERONICA) {
+      Object.keys(VERONICA_DEFAULT_THEME_MAP).forEach(k => {
+        if (!book.sourceThemeMap[k]) {
+          book.sourceThemeMap[k] = VERONICA_DEFAULT_THEME_MAP[k];
+        }
+      });
+    }
+    if (book.id === BOOK_ID_TOFERET) return;
+
+    let nextIdx = Object.keys(book.sourceThemeMap).length;
+    (book.scenes || []).forEach(scene => {
+      const src = scene.source ? scene.source.trim() : '';
+      if (src && !book.sourceThemeMap[src]) {
+        book.sourceThemeMap[src] = SOURCE_THEME_PALETTE[nextIdx % SOURCE_THEME_PALETTE.length];
+        nextIdx++;
+      }
+    });
+  }
+
+  function updateBookHeaderUI() {
+    const activeBook = getActiveBook();
+    if (!activeBook) return;
+    if (elements.activeBookHeading) {
+      elements.activeBookHeading.textContent = activeBook.title;
+    }
+    document.title = `${activeBook.title} | לוח עריכה וסידור סצנות לספר`;
+    renderBooksBar();
+  }
+
+  function renderBooksBar() {
+    if (!elements.booksTabsContainer) return;
+    const books = state.library.books || [];
+    const activeId = state.library.activeBookId;
+
+    elements.booksTabsContainer.innerHTML = books.map(book => {
+      const isActive = book.id === activeId;
+      const count = Array.isArray(book.scenes) ? book.scenes.length : 0;
+      return `
+        <button type="button"
+                class="book-tab ${isActive ? 'active' : ''}"
+                data-book-id="${escapeHtml(book.id)}"
+                title="עבור לספר ${escapeHtml(book.title)} (${count} סצנות)">
+          <span>${escapeHtml(book.title)}</span>
+          <span class="book-tab-count">${count}</span>
+        </button>
+      `;
+    }).join('');
+
+    elements.booksTabsContainer.querySelectorAll('.book-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const targetId = btn.dataset.bookId;
+        if (targetId && targetId !== state.library.activeBookId) {
+          switchBook(targetId);
+        }
+      });
+    });
+  }
+
+  function switchBook(bookId, { updateHash = true, silent = false } = {}) {
+    const targetBook = state.library.books.find(b => b.id === bookId);
+    if (!targetBook) return;
+
+    const prevBook = getActiveBook();
+    if (prevBook && prevBook.id !== bookId) {
+      prevBook.scenes = state.scenes;
+    }
+
+    state.library.activeBookId = targetBook.id;
+    state.scenes = sanitizeScenes(targetBook.scenes || []);
+    targetBook.scenes = state.scenes;
+    state.originalScenes = JSON.parse(JSON.stringify(state.scenes));
+    ensureBookThemeMap(targetBook);
+
+    // Reset filters cleanly without double rendering
+    state.filters.search = '';
+    state.filters.povChar = 'all';
+    state.filters.exactPov = 'all';
+    setSourceFilter([]);
+    state.filters.location = 'all';
+    state.filters.time = 'all';
+    if (elements.searchInput) elements.searchInput.value = '';
+    if (elements.povFilterSelect) elements.povFilterSelect.value = 'all';
+    if (elements.sourceFilterSelect) elements.sourceFilterSelect.value = 'all';
+
+    if (updateHash) {
+      setBookHash(targetBook.id);
+    }
+
+    updateBookHeaderUI();
+    renderApp();
+    saveData(false);
+    updateDataSourceBadge(`${targetBook.title} (${state.scenes.length} סצנות)`);
+
+    if (!silent) {
+      showToast(`עברת לספר "${targetBook.title}" (${state.scenes.length} סצנות)`, 'info');
+    }
+  }
+
+  async function loadBuiltinToferetScenes() {
+    // Priority 1: Legacy localStorage (preserves all user edits made before multi-book upgrade)
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return mergeLatestDefaults(sanitizeScenes(parsed));
+        }
+      } catch (e) {}
+    }
+
+    // Priority 2: Legacy IndexedDB
+    try {
+      const idbScenes = await SceneDB.load(SceneDB.RECORD_KEY);
+      if (Array.isArray(idbScenes) && idbScenes.length > 0) {
+        return mergeLatestDefaults(sanitizeScenes(idbScenes));
+      }
+    } catch (e) {}
+
+    // Priority 3: Server disk JSON files
+    if (window.location.protocol.startsWith('http')) {
+      for (const sf of ['scenes-saved.json', 'scenes.json']) {
+        try {
+          const response = await fetch(sf + '?t=' + Date.now());
+          if (response.ok) {
+            const diskScenes = await response.json();
+            if (Array.isArray(diskScenes) && diskScenes.length > 0) {
+              return mergeLatestDefaults(sanitizeScenes(diskScenes));
+            }
+          }
+        } catch (e) {}
+      }
+    }
+
+    // Priority 4: Embedded DEFAULT_SCENES
+    if (typeof DEFAULT_SCENES !== 'undefined' && Array.isArray(DEFAULT_SCENES) && DEFAULT_SCENES.length > 0) {
+      return sanitizeScenes(JSON.parse(JSON.stringify(DEFAULT_SCENES)));
+    }
+
+    return [];
+  }
+
+  async function loadBuiltinVeronicaScenes() {
+    if (window.location.protocol.startsWith('http')) {
+      try {
+        const response = await fetch('veronica-scenes.json?t=' + Date.now());
+        if (response.ok) {
+          const diskScenes = await response.json();
+          if (Array.isArray(diskScenes) && diskScenes.length > 0) {
+            return sanitizeScenes(diskScenes);
+          }
+        }
+      } catch (e) {}
+    }
+
+    if (typeof VERONICA_SCENES !== 'undefined' && Array.isArray(VERONICA_SCENES) && VERONICA_SCENES.length > 0) {
+      return sanitizeScenes(JSON.parse(JSON.stringify(VERONICA_SCENES)));
+    }
+
+    return [];
+  }
+
+  function normalizeLibraryObject(raw) {
+    if (!raw || typeof raw !== 'object' || !Array.isArray(raw.books)) return null;
+    const validBooks = raw.books
+      .filter(b => b && typeof b === 'object' && b.id && b.title)
+      .map(b => {
+        const book = {
+          id: String(b.id),
+          title: String(b.title).trim() || 'ספר ללא שם',
+          createdAt: b.createdAt || new Date().toISOString(),
+          updatedAt: b.updatedAt || new Date().toISOString(),
+          isBuiltin: Boolean(b.isBuiltin),
+          sourceThemeMap: (b.sourceThemeMap && typeof b.sourceThemeMap === 'object') ? { ...b.sourceThemeMap } : {},
+          scenes: sanitizeScenes(Array.isArray(b.scenes) ? b.scenes : [])
+        };
+        if (book.id === BOOK_ID_TOFERET) {
+          book.scenes = mergeLatestDefaults(book.scenes);
+        }
+        ensureBookThemeMap(book);
+        return book;
+      });
+
+    if (validBooks.length === 0) return null;
+
+    const deletedBuiltinIds = Array.isArray(raw.deletedBuiltinIds) ? raw.deletedBuiltinIds : [];
+    const activeBookId = validBooks.some(b => b.id === raw.activeBookId)
+      ? raw.activeBookId
+      : validBooks[0].id;
+
+    return {
+      version: 1,
+      activeBookId,
+      deletedBuiltinIds,
+      books: validBooks
+    };
+  }
+
+  async function ensureBuiltinBooksInLibrary(library) {
+    const deleted = new Set(library.deletedBuiltinIds || []);
+    const now = new Date().toISOString();
+
+    if (!deleted.has(BOOK_ID_TOFERET) && !library.books.some(b => b.id === BOOK_ID_TOFERET)) {
+      const toferetScenes = await loadBuiltinToferetScenes();
+      const book = {
+        id: BOOK_ID_TOFERET,
+        title: 'תופרת הגורלות',
+        createdAt: now,
+        updatedAt: now,
+        isBuiltin: true,
+        sourceThemeMap: {},
+        scenes: toferetScenes
+      };
+      library.books.unshift(book);
+    }
+
+    if (!deleted.has(BOOK_ID_VERONICA) && !library.books.some(b => b.id === BOOK_ID_VERONICA)) {
+      const veronicaScenes = await loadBuiltinVeronicaScenes();
+      const book = {
+        id: BOOK_ID_VERONICA,
+        title: 'שלום ורוניקה',
+        createdAt: now,
+        updatedAt: now,
+        isBuiltin: true,
+        sourceThemeMap: { ...VERONICA_DEFAULT_THEME_MAP },
+        scenes: veronicaScenes
+      };
+      ensureBookThemeMap(book);
+      library.books.push(book);
+    }
+
+    return library;
+  }
+
+  // ==========================================================================
+  // Initialization & Library Loading
   // ==========================================================================
   async function init() {
     setupEventListeners();
@@ -308,103 +651,83 @@
   }
 
   async function loadInitialData() {
-    const defaultLen = (typeof DEFAULT_SCENES !== 'undefined' && Array.isArray(DEFAULT_SCENES)) ? DEFAULT_SCENES.length : 0;
+    let loadedLibrary = null;
+    let sourceLabel = '';
 
-    // Migrate from v14 only if it has at least as many scenes as the recovered baseline (174)
-    if (!localStorage.getItem(STORAGE_KEY)) {
+    // Priority 1: Active Library in localStorage
+    const savedLibStr = localStorage.getItem(LIBRARY_STORAGE_KEY);
+    if (savedLibStr) {
       try {
-        const prevV14 = null;
-        if (prevV14) {
-          const parsedV14 = JSON.parse(prevV14);
-          if (Array.isArray(parsedV14) && parsedV14.length >= defaultLen) {
-            localStorage.setItem(STORAGE_KEY, prevV14);
-          }
+        loadedLibrary = normalizeLibraryObject(JSON.parse(savedLibStr));
+        if (loadedLibrary) sourceLabel = 'ספרייה שמורה בדפדפן';
+      } catch (e) {
+        console.error('Error reading library localStorage:', e);
+      }
+    }
+
+    // Priority 2: Active Library in IndexedDB
+    if (!loadedLibrary) {
+      try {
+        const idbLib = await SceneDB.loadLibrary();
+        loadedLibrary = normalizeLibraryObject(idbLib);
+        if (loadedLibrary) sourceLabel = 'ספרייה שוחזרה מ-IndexedDB';
+      } catch (e) {
+        console.error('Error reading library IndexedDB:', e);
+      }
+    }
+
+    // Priority 3: Server disk books-saved.json
+    if (!loadedLibrary && window.location.protocol.startsWith('http')) {
+      try {
+        const response = await fetch('books-saved.json?t=' + Date.now());
+        if (response.ok) {
+          loadedLibrary = normalizeLibraryObject(await response.json());
+          if (loadedLibrary) sourceLabel = 'נטען מקובץ books-saved.json';
         }
       } catch (e) {}
     }
 
-    // Priority 1: Active localStorage
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          state.scenes = sanitizeScenes(parsed);
-          state.scenes = mergeLatestDefaults(state.scenes);
-          state.originalScenes = JSON.parse(JSON.stringify(state.scenes));
-          renderApp();
-          updateDataSourceBadge("סדר שמור פעיל בדפדפן");
-          if (elements.saveStatusIndicator) {
-            elements.saveStatusIndicator.textContent = `✓ נטען מהסדר השמור שלך בדפדפן (${state.scenes.length} סצנות)`;
-          }
-          SceneDB.save(state.scenes);
-          syncToServerIfAvailable();
-          return;
-        }
-      } catch (e) {
-        console.error('Error reading localStorage:', e);
-      }
+    // Priority 4: First-time upgrade / fresh load -> build library from built-in books + existing user edits
+    if (!loadedLibrary) {
+      loadedLibrary = {
+        version: 1,
+        activeBookId: BOOK_ID_TOFERET,
+        deletedBuiltinIds: [],
+        books: []
+      };
+      sourceLabel = 'סדר שמור פעיל';
     }
 
-    // Priority 2: IndexedDB (durable browser storage, persists even if localStorage is wiped)
-    try {
-      const idbScenes = await SceneDB.load();
-      if (Array.isArray(idbScenes) && idbScenes.length > 0) {
-        state.scenes = sanitizeScenes(idbScenes);
-        state.scenes = mergeLatestDefaults(state.scenes);
-        state.originalScenes = JSON.parse(JSON.stringify(state.scenes));
-        saveData(false);
-        renderApp();
-        updateDataSourceBadge("סדר שמור פעיל (שוחזר מ-IndexedDB)");
-        if (elements.saveStatusIndicator) {
-          elements.saveStatusIndicator.textContent = `✓ שוחזר מזיכרון מאובטח (${state.scenes.length} סצנות)`;
-        }
-        return;
-      }
-    } catch (e) {
-      console.error('Error reading IndexedDB:', e);
+    await ensureBuiltinBooksInLibrary(loadedLibrary);
+    state.library = loadedLibrary;
+
+    // Respect URL hash (#book=...) if valid
+    const hashBookId = getBookIdFromHash();
+    if (hashBookId && state.library.books.some(b => b.id === hashBookId)) {
+      state.library.activeBookId = hashBookId;
+    } else if (!state.library.books.some(b => b.id === state.library.activeBookId)) {
+      state.library.activeBookId = state.library.books[0].id;
     }
 
-    // Priority 3: Server disk saved JSON files (scenes-saved.json / scenes.json)
-    if (window.location.protocol.startsWith('http')) {
-      const serverFiles = ['scenes-saved.json', 'scenes.json'];
-      for (const sf of serverFiles) {
-        try {
-          const response = await fetch(sf + '?t=' + Date.now());
-          if (response.ok) {
-            const diskScenes = await response.json();
-            if (Array.isArray(diskScenes) && diskScenes.length > 0) {
-              state.scenes = sanitizeScenes(diskScenes);
-              state.scenes = mergeLatestDefaults(state.scenes);
-              state.originalScenes = JSON.parse(JSON.stringify(state.scenes));
-              saveData(false);
-              renderApp();
-              updateDataSourceBadge(`סדר שמור פעיל (מקובץ ${sf})`);
-              if (elements.saveStatusIndicator) {
-                elements.saveStatusIndicator.textContent = `✓ נטען מקובץ הסצנות השמור (${state.scenes.length} סצנות)`;
-              }
-              return;
-            }
-          }
-        } catch (e) {}
-      }
+    const activeBook = getActiveBook();
+    state.scenes = sanitizeScenes(activeBook ? activeBook.scenes : []);
+    if (activeBook) {
+      activeBook.scenes = state.scenes;
+      ensureBookThemeMap(activeBook);
+      setBookHash(activeBook.id);
     }
+    state.originalScenes = JSON.parse(JSON.stringify(state.scenes));
 
-    // Priority 4: Embedded DEFAULT_SCENES from scenes-data.js (contains all 125 recovered scenes)
-    if (typeof DEFAULT_SCENES !== 'undefined' && Array.isArray(DEFAULT_SCENES) && DEFAULT_SCENES.length > 0) {
-      state.scenes = sanitizeScenes(JSON.parse(JSON.stringify(DEFAULT_SCENES)));
-      state.originalScenes = JSON.parse(JSON.stringify(state.scenes));
-      saveData(false);
-      renderApp();
-      updateDataSourceBadge("סדר שמור פעיל (נטען מהמערכת)");
+    updateBookHeaderUI();
+    renderApp();
+    saveData(false);
+
+    if (activeBook) {
+      updateDataSourceBadge(`${sourceLabel} (${state.scenes.length} סצנות)`);
       if (elements.saveStatusIndicator) {
-        elements.saveStatusIndicator.textContent = `✓ נטען מהסדר השמור במערכת (${state.scenes.length} סצנות)`;
+        elements.saveStatusIndicator.textContent = `✓ נטען הספר "${activeBook.title}" (${state.scenes.length} סצנות)`;
       }
-      return;
     }
-
-    // Priority 5: Fallback to original Excel file ('סצנות לספר.xlsx')
-    await loadScenesFromProjectExcelFile(false);
   }
 
   function updateDataSourceBadge(text) {
@@ -516,14 +839,14 @@
     }
   }
 
-  function parseWorkbook(workbook) {
-    if (!workbook || !workbook.SheetNames || workbook.SheetNames.length === 0) return false;
+  function parseWorkbookToScenes(workbook, preserveStatusFromScenes = null) {
+    if (!workbook || !workbook.SheetNames || workbook.SheetNames.length === 0) return [];
 
     const firstSheetName = workbook.SheetNames[0];
     const worksheet = workbook.Sheets[firstSheetName];
     const jsonRows = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
 
-    if (!jsonRows || jsonRows.length < 2) return false;
+    if (!jsonRows || jsonRows.length < 2) return [];
 
     const headers = jsonRows[0].map(h => (h ? h.toString().trim().toLowerCase() : ''));
 
@@ -559,18 +882,15 @@
       const revealedInfo = headerMap.revealedInfo !== undefined && row[headerMap.revealedInfo] ? String(row[headerMap.revealedInfo]).trim() : '';
       const source = headerMap.source !== undefined && row[headerMap.source] ? String(row[headerMap.source]).trim() : '';
 
-      // Skip row if it has no content at all (prevents trailing empty rows from Excel)
       if (!title && !summary && !location && !rawId) continue;
 
-      const id = rawId || `scene_${parsedScenes.length + 1}`;
+      const id = rawId || `#${parsedScenes.length + 1}`;
 
-      // Take POV directly from Excel cell if POV column exists in the table
       let pov = '';
       if (headerMap.pov !== undefined) {
         pov = (row[headerMap.pov] !== undefined && row[headerMap.pov] !== null) ? String(row[headerMap.pov]).trim() : '';
-      } else {
-        const existing = state.scenes.find(s => s.id === id) || 
-          (typeof DEFAULT_SCENES !== 'undefined' && Array.isArray(DEFAULT_SCENES) && DEFAULT_SCENES.find(s => s.id === id));
+      } else if (Array.isArray(preserveStatusFromScenes)) {
+        const existing = preserveStatusFromScenes.find(s => s.id === id || (title && s.title === title));
         if (existing && existing.pov) {
           pov = existing.pov;
         }
@@ -588,9 +908,19 @@
       });
     }
 
+    return sanitizeScenes(parsedScenes);
+  }
+
+  function parseWorkbook(workbook) {
+    const parsedScenes = parseWorkbookToScenes(workbook, state.scenes);
     if (parsedScenes.length > 0) {
-      state.scenes = sanitizeScenes(parsedScenes);
+      state.scenes = parsedScenes;
       state.originalScenes = JSON.parse(JSON.stringify(state.scenes));
+      const activeBook = getActiveBook();
+      if (activeBook) {
+        activeBook.scenes = state.scenes;
+        ensureBookThemeMap(activeBook);
+      }
       saveData();
       renderApp();
       return true;
@@ -599,21 +929,34 @@
   }
 
   function saveData(isManual = false) {
+    const activeBook = getActiveBook();
+    if (activeBook) {
+      activeBook.scenes = state.scenes;
+      activeBook.updatedAt = new Date().toISOString();
+      ensureBookThemeMap(activeBook);
+    }
+
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.scenes));
-      // Persist to IndexedDB
-      SceneDB.save(state.scenes);
+      localStorage.setItem(LIBRARY_STORAGE_KEY, JSON.stringify(state.library));
+      // Mirror Toferet Hagaralot to legacy key for full backward compatibility
+      if (activeBook && activeBook.id === BOOK_ID_TOFERET) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state.scenes));
+        SceneDB.save(state.scenes, SceneDB.RECORD_KEY);
+      }
+      SceneDB.saveLibrary(state.library);
 
       // If running on local server via HTTP, persist directly to disk files
       syncToServerIfAvailable();
+      renderBooksBar();
 
       const now = new Date();
       const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
       if (elements.saveStatusIndicator) {
-        elements.saveStatusIndicator.textContent = `✓ נשמר לאחרונה ב-${timeStr} (${state.scenes.length} סצנות)`;
+        const bookLabel = activeBook ? `"${activeBook.title}" • ` : '';
+        elements.saveStatusIndicator.textContent = `✓ נשמר לאחרונה ב-${timeStr} (${bookLabel}${state.scenes.length} סצנות)`;
       }
       if (elements.dataSourceBadge) {
-        elements.dataSourceBadge.textContent = "סדר שמור פעיל ומגובה";
+        elements.dataSourceBadge.textContent = `סדר שמור פעיל ומגובה (${state.scenes.length} סצנות)`;
         elements.dataSourceBadge.style.background = "#ecfdf5";
         elements.dataSourceBadge.style.color = "#047857";
         elements.dataSourceBadge.style.borderColor = "#a7f3d0";
@@ -625,13 +968,13 @@
           if (elements.saveBtnText) elements.saveBtnText.textContent = 'שמור שינויים';
           if (elements.btnSaveChanges) elements.btnSaveChanges.classList.remove('saved-pulse');
         }, 2000);
-        showToast('כל השינויים וסדר הסצנות נשמרו בהצלחה (בדפדפן ובקובץ)!', 'success');
+        showToast(`כל השינויים בספר "${activeBook ? activeBook.title : ''}" נשמרו בהצלחה!`, 'success');
       }
     } catch (e) {
       console.error('Failed to save to localStorage', e);
-      // Still persist to IndexedDB and server even if localStorage quota failed
-      SceneDB.save(state.scenes);
+      SceneDB.saveLibrary(state.library);
       syncToServerIfAvailable();
+      renderBooksBar();
       if (isManual) {
         showToast('נשמר בזיכרון מאובטח (IndexedDB)', 'info');
       }
@@ -640,7 +983,7 @@
 
   function syncToServerIfAvailable() {
     if (window.location.protocol.startsWith('http')) {
-      const payload = JSON.stringify(state.scenes);
+      const libraryPayload = JSON.stringify(state.library);
       const markSaved = () => {
         if (elements.saveStatusIndicator) {
           const current = elements.saveStatusIndicator.textContent;
@@ -650,27 +993,21 @@
         }
       };
 
-      fetch('/api/save', {
+      const postTo = (url) => fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json; charset=utf-8' },
-        body: payload
-      }).then(res => {
+        body: libraryPayload
+      });
+
+      postTo('/api/save-library').then(res => {
         if (res.ok) {
           markSaved();
         } else if (!window.location.hostname.includes('localhost') && window.location.hostname !== '127.0.0.1') {
-          fetch('http://localhost:8765/api/save', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json; charset=utf-8' },
-            body: payload
-          }).then(r => { if (r.ok) markSaved(); }).catch(() => {});
+          postTo('http://localhost:8765/api/save-library').then(r => { if (r.ok) markSaved(); }).catch(() => {});
         }
       }).catch(() => {
         if (!window.location.hostname.includes('localhost') && window.location.hostname !== '127.0.0.1') {
-          fetch('http://localhost:8765/api/save', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json; charset=utf-8' },
-            body: payload
-          }).then(r => { if (r.ok) markSaved(); }).catch(() => {});
+          postTo('http://localhost:8765/api/save-library').then(r => { if (r.ok) markSaved(); }).catch(() => {});
         }
       });
     }
@@ -786,15 +1123,29 @@
   function getSourceThemeClass(sourceText) {
     if (!sourceText) return 'source-theme-generic';
     const s = sourceText.trim();
-    if (s.includes('שירה')) return 'source-theme-shira';
-    if (s.includes('שרה')) return 'source-theme-shara';
-    if (s.includes('רפאל')) return 'source-theme-raphael';
-    if (s.includes('סלווטור')) return 'source-theme-salvatore';
-    if (s.includes('סוזט')) return 'source-theme-souzette';
-    if (s.includes('מלכה')) return 'source-theme-malka';
-    if (s.includes('מאיר')) return 'source-theme-meir';
-    if (s.includes('ניסים')) return 'source-theme-nissim';
-    return 'source-theme-generic';
+    if (!s || s === 'ללא מקור') return 'source-theme-generic';
+
+    const activeBook = getActiveBook();
+    // Preserve exact original character colors for "תופרת הגורלות"
+    if (!activeBook || activeBook.id === BOOK_ID_TOFERET) {
+      if (s.includes('שירה')) return 'source-theme-shira';
+      if (s.includes('שרה')) return 'source-theme-shara';
+      if (s.includes('רפאל')) return 'source-theme-raphael';
+      if (s.includes('סלווטור')) return 'source-theme-salvatore';
+      if (s.includes('סוזט')) return 'source-theme-souzette';
+      if (s.includes('מלכה')) return 'source-theme-malka';
+      if (s.includes('מאיר')) return 'source-theme-meir';
+      if (s.includes('ניסים')) return 'source-theme-nissim';
+      return 'source-theme-generic';
+    }
+
+    // Dynamic deterministic 8-color assignment for all other books (using the exact same palette)
+    ensureBookThemeMap(activeBook);
+    if (!activeBook.sourceThemeMap[s]) {
+      const idx = Object.keys(activeBook.sourceThemeMap).length;
+      activeBook.sourceThemeMap[s] = SOURCE_THEME_PALETTE[idx % SOURCE_THEME_PALETTE.length];
+    }
+    return activeBook.sourceThemeMap[s];
   }
 
   function createSceneCardElement(scene, sequenceNum) {
@@ -1476,10 +1827,319 @@
   // ==========================================================================
   // Export Functions
   // ==========================================================================
+  function getSafeFilePrefix(bookTitle) {
+    return (bookTitle || 'book').replace(/[\\/:*?"<>|]+/g, '-').trim();
+  }
+
   function openExportModal() {
+    const activeBook = getActiveBook();
+    if (elements.exportModalTitle) {
+      elements.exportModalTitle.textContent = activeBook
+        ? `ייצוא סדר הסצנות המעודכן — ${activeBook.title}`
+        : 'ייצוא סדר הסצנות המעודכן';
+    }
     const formatted = generateFormattedOutline();
     elements.exportPreviewText.value = formatted;
     openModal(elements.exportModal);
+  }
+
+  // ==========================================================================
+  // Multi-Book Library Modals (New Book & Manage Books)
+  // ==========================================================================
+  function openNewBookModal() {
+    state.pendingNewBookScenes = null;
+    state.pendingNewBookFileName = '';
+    if (elements.newBookForm) elements.newBookForm.reset();
+    if (elements.newBookExcelInput) elements.newBookExcelInput.value = '';
+    if (elements.newBookExcelDropzone) elements.newBookExcelDropzone.classList.remove('has-file');
+    if (elements.newBookExcelStatus) {
+      elements.newBookExcelStatus.textContent = 'ניתן לבחור קובץ .xlsx או להשאיר ריק כדי להתחיל ספר חדש מאפס.';
+    }
+    openModal(elements.newBookModal);
+    if (elements.inputNewBookTitle) {
+      setTimeout(() => elements.inputNewBookTitle.focus(), 50);
+    }
+  }
+
+  function handleNewBookExcelSelected(file) {
+    if (!file) return;
+    if (typeof XLSX === 'undefined') {
+      showToast('ספריית קריאת האקסל לא נטענה. בדוק חיבור אינטרנט ונסה שוב.', 'warning');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const data = new Uint8Array(ev.target.result);
+        const workbook = XLSX.read(data, { type: 'array' });
+        const parsedScenes = parseWorkbookToScenes(workbook, null);
+        if (parsedScenes.length === 0) {
+          state.pendingNewBookScenes = null;
+          state.pendingNewBookFileName = '';
+          if (elements.newBookExcelDropzone) elements.newBookExcelDropzone.classList.remove('has-file');
+          if (elements.newBookExcelStatus) {
+            elements.newBookExcelStatus.textContent = 'לא נמצאו סצנות תקינות בקובץ שנבחר. ודאי ששורה 1 מכילה כותרות.';
+          }
+          showToast('לא נמצאו סצנות תקינות בקובץ האקסל', 'warning');
+          return;
+        }
+
+        state.pendingNewBookScenes = parsedScenes;
+        state.pendingNewBookFileName = file.name;
+        if (elements.newBookExcelDropzone) elements.newBookExcelDropzone.classList.add('has-file');
+        if (elements.newBookExcelStatus) {
+          elements.newBookExcelStatus.textContent = `✓ הקובץ "${file.name}" נטען — נמצאו ${parsedScenes.length} סצנות מוכנות לספר החדש!`;
+        }
+        // Auto-suggest book title from filename if title input is empty
+        if (elements.inputNewBookTitle && !elements.inputNewBookTitle.value.trim()) {
+          elements.inputNewBookTitle.value = file.name.replace(/\.(xlsx|xls)$/i, '').trim();
+        }
+      } catch (err) {
+        console.error('Error reading Excel file for new book:', err);
+        showToast('שגיאה בקריאת קובץ האקסל', 'warning');
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  function handleNewBookFormSubmit(e) {
+    e.preventDefault();
+    const title = elements.inputNewBookTitle ? elements.inputNewBookTitle.value.trim() : '';
+    if (!title) {
+      showToast('יש להזין שם לספר החדש', 'warning');
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const scenes = Array.isArray(state.pendingNewBookScenes)
+      ? sanitizeScenes(state.pendingNewBookScenes)
+      : [];
+
+    const newBook = {
+      id: generateBookId(title),
+      title,
+      createdAt: now,
+      updatedAt: now,
+      isBuiltin: false,
+      sourceThemeMap: {},
+      scenes
+    };
+    ensureBookThemeMap(newBook);
+
+    state.library.books.push(newBook);
+    closeAllModals();
+    switchBook(newBook.id, { silent: true });
+    showToast(`הספר "${newBook.title}" נוצר בהצלחה (${newBook.scenes.length} סצנות)!`, 'success');
+  }
+
+  function formatHebrewDate(isoStr) {
+    if (!isoStr) return '';
+    try {
+      const d = new Date(isoStr);
+      if (isNaN(d.getTime())) return '';
+      return d.toLocaleString('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function openManageBooksModal() {
+    renderLibraryBooksList();
+    openModal(elements.manageBooksModal);
+  }
+
+  function renderLibraryBooksList() {
+    if (!elements.libraryBooksList) return;
+    const books = state.library.books || [];
+    const activeId = state.library.activeBookId;
+    const canDelete = books.length > 1;
+
+    elements.libraryBooksList.innerHTML = books.map(book => {
+      const isActive = book.id === activeId;
+      const count = Array.isArray(book.scenes) ? book.scenes.length : 0;
+      const updated = formatHebrewDate(book.updatedAt);
+      return `
+        <div class="library-book-item ${isActive ? 'is-active' : ''}" data-book-id="${escapeHtml(book.id)}">
+          <div class="library-book-meta">
+            <div class="library-book-title-row">
+              <span class="library-book-title">${escapeHtml(book.title)}</span>
+              ${isActive ? '<span class="library-active-badge">פעיל כעת</span>' : ''}
+            </div>
+            <div class="library-book-sub">
+              ${count} סצנות${updated ? ` • עודכן לאחרונה: ${escapeHtml(updated)}` : ''}
+            </div>
+          </div>
+          <div class="library-book-actions">
+            ${!isActive ? `<button type="button" class="lib-action-btn lib-action-btn-open" data-action="open" data-book-id="${escapeHtml(book.id)}">פתח</button>` : ''}
+            <button type="button" class="lib-action-btn" data-action="rename" data-book-id="${escapeHtml(book.id)}">שנה שם</button>
+            <button type="button" class="lib-action-btn" data-action="update-excel" data-book-id="${escapeHtml(book.id)}">עדכן מאקסל</button>
+            <button type="button" class="lib-action-btn" data-action="duplicate" data-book-id="${escapeHtml(book.id)}">שכפל</button>
+            <button type="button" class="lib-action-btn lib-action-btn-danger" data-action="delete" data-book-id="${escapeHtml(book.id)}" ${!canDelete ? 'disabled title="חייב להישאר לפחות ספר אחד בספרייה"' : ''}>מחק</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    elements.libraryBooksList.querySelectorAll('.lib-action-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const action = btn.dataset.action;
+        const bookId = btn.dataset.bookId;
+        if (!bookId) return;
+
+        if (action === 'open') {
+          closeAllModals();
+          switchBook(bookId);
+        } else if (action === 'rename') {
+          renameBook(bookId);
+        } else if (action === 'update-excel') {
+          state.updatingExcelBookId = bookId;
+          if (elements.updateBookExcelInput) {
+            elements.updateBookExcelInput.value = '';
+            elements.updateBookExcelInput.click();
+          }
+        } else if (action === 'duplicate') {
+          duplicateBook(bookId);
+        } else if (action === 'delete') {
+          deleteBook(bookId);
+        }
+      });
+    });
+  }
+
+  function renameBook(bookId) {
+    const book = state.library.books.find(b => b.id === bookId);
+    if (!book) return;
+    const newTitle = prompt('הזן שם חדש לספר:', book.title);
+    if (!newTitle || !newTitle.trim()) return;
+    book.title = newTitle.trim();
+    book.updatedAt = new Date().toISOString();
+    updateBookHeaderUI();
+    saveData(false);
+    renderLibraryBooksList();
+    showToast(`שם הספר עודכן ל-"${book.title}"`, 'success');
+  }
+
+  function duplicateBook(bookId) {
+    const book = state.library.books.find(b => b.id === bookId);
+    if (!book) return;
+    const now = new Date().toISOString();
+    const copyTitle = `${book.title} (עותק)`;
+    const copyBook = {
+      id: generateBookId(copyTitle),
+      title: copyTitle,
+      createdAt: now,
+      updatedAt: now,
+      isBuiltin: false,
+      sourceThemeMap: { ...(book.sourceThemeMap || {}) },
+      scenes: JSON.parse(JSON.stringify(book.scenes || []))
+    };
+    ensureBookThemeMap(copyBook);
+    state.library.books.push(copyBook);
+    saveData(false);
+    renderBooksBar();
+    renderLibraryBooksList();
+    showToast(`הספר "${book.title}" שוכפל כ-"${copyBook.title}"`, 'success');
+  }
+
+  function deleteBook(bookId) {
+    if (state.library.books.length <= 1) {
+      showToast('לא ניתן למחוק את הספר האחרון בספרייה', 'warning');
+      return;
+    }
+    const book = state.library.books.find(b => b.id === bookId);
+    if (!book) return;
+
+    if (!confirm(`האם את בטוחה שברצונך למחוק את הספר "${book.title}" (${book.scenes.length} סצנות)?`)) {
+      return;
+    }
+
+    if (book.isBuiltin) {
+      if (!Array.isArray(state.library.deletedBuiltinIds)) state.library.deletedBuiltinIds = [];
+      if (!state.library.deletedBuiltinIds.includes(book.id)) {
+        state.library.deletedBuiltinIds.push(book.id);
+      }
+    }
+
+    state.library.books = state.library.books.filter(b => b.id !== bookId);
+
+    if (state.library.activeBookId === bookId) {
+      switchBook(state.library.books[0].id, { silent: true });
+    } else {
+      saveData(false);
+      renderBooksBar();
+    }
+    renderLibraryBooksList();
+    showToast(`הספר "${book.title}" נמחק מהספרייה`, 'info');
+  }
+
+  function handleUpdateBookExcelSelected(file) {
+    const bookId = state.updatingExcelBookId;
+    state.updatingExcelBookId = null;
+    if (!file || !bookId) return;
+    const book = state.library.books.find(b => b.id === bookId);
+    if (!book) return;
+
+    if (typeof XLSX === 'undefined') {
+      showToast('ספריית קריאת האקסל לא נטענה', 'warning');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const data = new Uint8Array(ev.target.result);
+        const workbook = XLSX.read(data, { type: 'array' });
+        const parsedScenes = parseWorkbookToScenes(workbook, book.scenes);
+        if (parsedScenes.length === 0) {
+          showToast('לא נמצאו סצנות תקינות בקובץ האקסל', 'warning');
+          return;
+        }
+        if (!confirm(`הקובץ "${file.name}" מכיל ${parsedScenes.length} סצנות.\nלהחליף את הסצנות בספר "${book.title}"?`)) {
+          return;
+        }
+
+        book.scenes = parsedScenes;
+        book.updatedAt = new Date().toISOString();
+        ensureBookThemeMap(book);
+
+        if (state.library.activeBookId === book.id) {
+          state.scenes = book.scenes;
+          state.originalScenes = JSON.parse(JSON.stringify(state.scenes));
+          renderApp();
+        }
+        saveData(false);
+        renderLibraryBooksList();
+        showToast(`הספר "${book.title}" עודכן בהצלחה מהאקסל (${parsedScenes.length} סצנות)!`, 'success');
+      } catch (err) {
+        console.error('Error updating book from Excel:', err);
+        showToast('שגיאה בקריאת קובץ האקסל', 'warning');
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  function applyImportedLibraryJson(parsed) {
+    const normalized = normalizeLibraryObject(parsed);
+    if (!normalized) {
+      showToast('קובץ גיבוי הספרייה אינו תקין', 'warning');
+      return false;
+    }
+    state.library = normalized;
+    const activeBook = getActiveBook();
+    state.scenes = sanitizeScenes(activeBook ? activeBook.scenes : []);
+    if (activeBook) {
+      activeBook.scenes = state.scenes;
+      ensureBookThemeMap(activeBook);
+      setBookHash(activeBook.id);
+    }
+    state.originalScenes = JSON.parse(JSON.stringify(state.scenes));
+    updateBookHeaderUI();
+    renderApp();
+    saveData(true);
+    renderLibraryBooksList();
+    showToast(`שוחזרה הספרייה המלאה בהצלחה (${state.library.books.length} ספרים)!`, 'success');
+    return true;
   }
 
   function generateFormattedOutline() {
@@ -1691,7 +2351,7 @@
       });
     }
 
-    // Backup JSON Import
+    // Backup JSON Import (smartly supports both single-book scenes array & full library backup)
     if (elements.btnImportBackup && elements.backupFileInput) {
       elements.btnImportBackup.addEventListener('click', () => {
         elements.backupFileInput.click();
@@ -1705,11 +2365,18 @@
           try {
             const parsed = JSON.parse(event.target.result);
             if (Array.isArray(parsed) && parsed.length > 0) {
+              const activeBook = getActiveBook();
               state.scenes = sanitizeScenes(parsed);
               state.originalScenes = JSON.parse(JSON.stringify(state.scenes));
+              if (activeBook) {
+                activeBook.scenes = state.scenes;
+                ensureBookThemeMap(activeBook);
+              }
               saveData(true);
               renderApp();
-              showToast(`נטענו ושוחזרו בהצלחה ${state.scenes.length} סצנות מקובץ הגיבוי!`, 'success');
+              showToast(`נטענו ושוחזרו בהצלחה ${state.scenes.length} סצנות לספר "${activeBook ? activeBook.title : ''}"!`, 'success');
+            } else if (parsed && typeof parsed === 'object' && Array.isArray(parsed.books)) {
+              applyImportedLibraryJson(parsed);
             } else {
               showToast('קובץ הגיבוי שנבחר אינו תקין או ריק', 'warning');
             }
@@ -1722,6 +2389,76 @@
         reader.readAsText(file, 'utf-8');
       });
     }
+
+    // Multi-Book Library Event Listeners
+    if (elements.btnNewBook) {
+      elements.btnNewBook.addEventListener('click', openNewBookModal);
+    }
+    if (elements.btnNewBookFromLibrary) {
+      elements.btnNewBookFromLibrary.addEventListener('click', () => {
+        closeAllModals();
+        openNewBookModal();
+      });
+    }
+    if (elements.btnManageBooks) {
+      elements.btnManageBooks.addEventListener('click', openManageBooksModal);
+    }
+    if (elements.btnPickNewBookExcel && elements.newBookExcelInput) {
+      elements.btnPickNewBookExcel.addEventListener('click', () => {
+        elements.newBookExcelInput.click();
+      });
+      elements.newBookExcelInput.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (file) handleNewBookExcelSelected(file);
+      });
+    }
+    if (elements.newBookForm) {
+      elements.newBookForm.addEventListener('submit', handleNewBookFormSubmit);
+    }
+    if (elements.updateBookExcelInput) {
+      elements.updateBookExcelInput.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (file) handleUpdateBookExcelSelected(file);
+        elements.updateBookExcelInput.value = '';
+      });
+    }
+    if (elements.btnExportLibraryJson) {
+      elements.btnExportLibraryJson.addEventListener('click', () => {
+        const activeBook = getActiveBook();
+        if (activeBook) activeBook.scenes = state.scenes;
+        const json = JSON.stringify(state.library, null, 2);
+        const date = new Date().toISOString().slice(0, 10);
+        downloadFile(json, `books-library-backup-${date}.json`, 'application/json;charset=utf-8;');
+      });
+    }
+    if (elements.btnImportLibraryJson && elements.libraryBackupFileInput) {
+      elements.btnImportLibraryJson.addEventListener('click', () => {
+        elements.libraryBackupFileInput.click();
+      });
+      elements.libraryBackupFileInput.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (event) => {
+          try {
+            const parsed = JSON.parse(event.target.result);
+            applyImportedLibraryJson(parsed);
+          } catch (err) {
+            console.error('Error reading library JSON:', err);
+            showToast('שגיאה בקריאת קובץ גיבוי הספרייה', 'warning');
+          }
+          elements.libraryBackupFileInput.value = '';
+        };
+        reader.readAsText(file, 'utf-8');
+      });
+    }
+
+    window.addEventListener('hashchange', () => {
+      const hashBookId = getBookIdFromHash();
+      if (hashBookId && hashBookId !== state.library.activeBookId && state.library.books.some(b => b.id === hashBookId)) {
+        switchBook(hashBookId, { updateHash: false, silent: true });
+      }
+    });
 
     elements.btnAddScene.addEventListener('click', openAddModal);
     elements.btnExport.addEventListener('click', openExportModal);
@@ -1782,13 +2519,17 @@
     elements.btnDownloadCsv.addEventListener('click', () => {
       const csv = generateCsvContent();
       const date = new Date().toISOString().slice(0, 10);
-      downloadFile(csv, `scenes-sequence-${date}.csv`, 'text/csv;charset=utf-8;');
+      const activeBook = getActiveBook();
+      const prefix = getSafeFilePrefix(activeBook ? activeBook.title : 'scenes');
+      downloadFile(csv, `${prefix}-scenes-${date}.csv`, 'text/csv;charset=utf-8;');
     });
 
     elements.btnDownloadJson.addEventListener('click', () => {
       const json = JSON.stringify(state.scenes, null, 2);
       const date = new Date().toISOString().slice(0, 10);
-      downloadFile(json, `scenes-backup-${date}.json`, 'application/json;charset=utf-8;');
+      const activeBook = getActiveBook();
+      const prefix = getSafeFilePrefix(activeBook ? activeBook.title : 'scenes');
+      downloadFile(json, `${prefix}-backup-${date}.json`, 'application/json;charset=utf-8;');
     });
 
     window.addEventListener('keydown', (e) => {

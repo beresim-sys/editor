@@ -1,4 +1,4 @@
-# server.ps1 - שרת מקומי קל משקל להפעלת עורך הסצנות
+﻿# server.ps1 - שרת מקומי קל משקל להפעלת עורך הסצנות
 $port = 8765
 $prefix = "http://localhost:$port/"
 $root = (Get-Location).Path
@@ -98,6 +98,54 @@ while ($listener.IsListening) {
             $res.Close()
             continue
         }
+    }
+
+    # API Endpoint: Save full multi-book library directly to disk
+    if ($req.HttpMethod -eq "POST" -and $urlPath -eq "/api/save-library") {
+        try {
+            $reader = New-Object System.IO.StreamReader($req.InputStream, [System.Text.Encoding]::UTF8)
+            $body = $reader.ReadToEnd()
+            if (-not [string]::IsNullOrWhiteSpace($body)) {
+                $booksSavedPath = Join-Path $root "books-saved.json"
+                [System.IO.File]::WriteAllText($booksSavedPath, $body, [System.Text.Encoding]::UTF8)
+
+                # Also mirror built-in books back to their individual files for backward compatibility
+                try {
+                    $libObj = $body | ConvertFrom-Json
+                    if ($libObj -and $libObj.books) {
+                        foreach ($bk in $libObj.books) {
+                            if ($bk.id -eq "toferet-hagorlot" -and $bk.scenes) {
+                                $tJson = $bk.scenes | ConvertTo-Json -Depth 10
+                                [System.IO.File]::WriteAllText((Join-Path $root "scenes-saved.json"), $tJson, [System.Text.Encoding]::UTF8)
+                                [System.IO.File]::WriteAllText((Join-Path $root "scenes.json"), $tJson, [System.Text.Encoding]::UTF8)
+                                $tJs = "// Auto-saved scenes`r`nconst DEFAULT_SCENES = $tJson;`r`n"
+                                [System.IO.File]::WriteAllText((Join-Path $root "scenes-data.js"), $tJs, [System.Text.Encoding]::UTF8)
+                            }
+                            if ($bk.id -eq "shalom-veronica" -and $bk.scenes) {
+                                $vJson = $bk.scenes | ConvertTo-Json -Depth 10
+                                [System.IO.File]::WriteAllText((Join-Path $root "veronica-scenes.json"), $vJson, [System.Text.Encoding]::UTF8)
+                                $vJs = "// Auto-saved Veronica scenes`r`nconst VERONICA_SCENES = $vJson;`r`n"
+                                [System.IO.File]::WriteAllText((Join-Path $root "veronica-data.js"), $vJs, [System.Text.Encoding]::UTF8)
+                            }
+                        }
+                    }
+                } catch {}
+
+                $respBytes = [System.Text.Encoding]::UTF8.GetBytes('{"success":true,"message":"Library saved to disk"}')
+                $res.ContentType = "application/json; charset=utf-8"
+                $res.ContentLength64 = $respBytes.Length
+                $res.OutputStream.Write($respBytes, 0, $respBytes.Length)
+                $res.StatusCode = 200
+                Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Multi-book library permanently saved to disk!" -ForegroundColor Green
+            } else {
+                $res.StatusCode = 400
+            }
+        } catch {
+            Write-Host "Error saving via /api/save-library: $_" -ForegroundColor Red
+            $res.StatusCode = 500
+        }
+        $res.Close()
+        continue
     }
 
     # API Endpoint: Save scenes directly to disk

@@ -10,14 +10,47 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@300;400;500;600;700;800&family=Heebo:wght@400;500;700;800&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="style.css?v=33">
+  <link rel="stylesheet" href="style.css?v=34">
 </head>
 <body>
 
   <div class="app-container">
 
-    <!-- Sticky Top Panel: Header, Toolbar, and Source Filter Row -->
+    <!-- Sticky Top Panel: Books Bar, Header, Toolbar, and Source Filter Row -->
     <div class="sticky-top-panel">
+      <!-- Books Library Switcher Bar -->
+      <nav class="books-bar" aria-label="בחירת ספר">
+        <div class="books-bar-inner">
+          <div class="books-bar-right">
+            <span class="books-bar-label">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+              </svg>
+              <span>הספרים שלי:</span>
+            </span>
+            <div class="books-tabs-container" id="booksTabsContainer">
+              <!-- Populated dynamically by app.js -->
+            </div>
+          </div>
+
+          <div class="books-bar-actions">
+            <button class="books-bar-btn books-bar-btn-add" id="btnNewBook" title="הוסף ספר חדש מקובץ אקסל או כספר ריק">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+              </svg>
+              <span>ספר חדש</span>
+            </button>
+            <button class="books-bar-btn" id="btnManageBooks" title="ניהול הספרייה: שינוי שם, עדכון מאקסל, שכפול, מחיקה וגיבוי">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/>
+              </svg>
+              <span>ניהול ספרים</span>
+            </button>
+          </div>
+        </div>
+      </nav>
+
       <!-- Top Application Header -->
       <header class="app-header">
         <div class="header-inner">
@@ -29,10 +62,10 @@
             </div>
             <div class="brand-titles">
               <h1>
-                <span>לוח עריכת סצנות לספר</span>
-                <span class="source-pill" id="dataSourceBadge">נטען מקובץ: סצנות לספר.xlsx</span>
+                <span id="activeBookHeading">תופרת הגורלות</span>
+                <span class="source-pill" id="dataSourceBadge">טוען סצנות...</span>
               </h1>
-              <span class="tagline">סידור עלילתי, מעקב נקודות מבט (POV), מקום, זמן וחשיפת מידע</span>
+              <span class="tagline">לוח עריכת סצנות לספר • סידור עלילתי, מעקב סטטוס, מקום, זמן וחשיפת מידע</span>
             </div>
           </div>
 
@@ -292,7 +325,7 @@
   <div class="modal-overlay" id="exportModal" role="dialog" aria-modal="true">
     <div class="modal-content">
       <div class="modal-header">
-        <h3>ייצוא סדר הסצנות המעודכן</h3>
+        <h3 id="exportModalTitle">ייצוא סדר הסצנות המעודכן</h3>
         <button class="modal-close-btn" aria-label="סגור">&times;</button>
       </div>
       <div class="modal-body">
@@ -333,14 +366,108 @@
     </div>
   </div>
 
+  <!-- ==========================================================================
+       MODAL 3: Create New Book
+       ========================================================================== -->
+  <div class="modal-overlay" id="newBookModal" role="dialog" aria-modal="true">
+    <div class="modal-content modal-content-narrow">
+      <div class="modal-header">
+        <h3>הוספת ספר חדש לספרייה</h3>
+        <button class="modal-close-btn" aria-label="סגור">&times;</button>
+      </div>
+      <form id="newBookForm">
+        <div class="modal-body">
+          <div class="form-group">
+            <label for="inputNewBookTitle">שם הספר החדש:</label>
+            <input type="text" id="inputNewBookTitle" class="form-input" required placeholder="למשל: שלום ורוניקה">
+          </div>
+
+          <div class="form-group">
+            <label for="newBookExcelInput">טעינת סצנות מקובץ אקסל (.xlsx) — אופציונלי:</label>
+            <div class="excel-upload-box" id="newBookExcelDropzone">
+              <input type="file" id="newBookExcelInput" accept=".xlsx,.xls" style="display: none;">
+              <button type="button" class="btn btn-secondary" id="btnPickNewBookExcel">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0l-4 4m4-4v12"/>
+                </svg>
+                <span>בחר קובץ אקסל מהמחשב</span>
+              </button>
+              <div class="excel-upload-status" id="newBookExcelStatus">
+                ניתן לבחור קובץ .xlsx או להשאיר ריק כדי להתחיל ספר חדש מאפס.
+              </div>
+            </div>
+            <span class="field-hint">
+              עמודות מזוהות אוטומטית: מספר/מזהה, כותרת, סטטוס, מיקום, זמן, תקציר, מידע שנחשף, מקור.
+            </span>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-modal-cancel">ביטול</button>
+          <button type="submit" class="btn btn-primary" id="btnSubmitNewBook">צור ספר חדש</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==========================================================================
+       MODAL 4: Manage Books Library
+       ========================================================================== -->
+  <div class="modal-overlay" id="manageBooksModal" role="dialog" aria-modal="true">
+    <div class="modal-content modal-content-wide">
+      <div class="modal-header">
+        <h3>ניהול הספרייה שלי</h3>
+        <button class="modal-close-btn" aria-label="סגור">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="library-books-list" id="libraryBooksList">
+          <!-- Populated dynamically by app.js -->
+        </div>
+
+        <input type="file" id="updateBookExcelInput" accept=".xlsx,.xls" style="display: none;">
+
+        <div class="library-backup-box">
+          <div class="library-backup-info">
+            <strong>גיבוי ושחזור של כל הספרים יחד</strong>
+            <span>שומרים את כל הספרים והסצנות שלך בקובץ JSON אחד למחשב.</span>
+          </div>
+          <div class="library-backup-actions">
+            <button type="button" class="btn btn-secondary" id="btnExportLibraryJson">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+              </svg>
+              <span>הורד גיבוי כל הספרייה</span>
+            </button>
+            <button type="button" class="btn btn-secondary" id="btnImportLibraryJson">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0l-4 4m4-4v12"/>
+              </svg>
+              <span>טען גיבוי ספרייה</span>
+            </button>
+            <input type="file" id="libraryBackupFileInput" accept=".json" style="display: none;">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" id="btnNewBookFromLibrary">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+          </svg>
+          <span>ספר חדש</span>
+        </button>
+        <button type="button" class="btn btn-secondary btn-modal-cancel">סגור</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notification Container -->
   <div class="toast-container" id="toastContainer"></div>
 
   <!-- Libraries & Data -->
   <!-- SheetJS for local Excel parsing -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <script src="excel-data.js?v=33"></script>
-  <script src="scenes-data.js?v=33"></script>
-  <script src="app.js?v=33"></script>
+  <script src="excel-data.js?v=34"></script>
+  <script src="scenes-data.js?v=34"></script>
+  <script src="veronica-data.js?v=34"></script>
+  <script src="app.js?v=34"></script>
 </body>
 </html>
