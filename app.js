@@ -27,15 +27,23 @@
   ];
 
   const VERONICA_DEFAULT_THEME_MAP = {
-    'ורוניקה (קונגרס)': 'source-theme-shira',
-    'ורוניקה': 'source-theme-shara',
-    'IM1': 'source-theme-raphael',
-    'טומי': 'source-theme-salvatore',
-    'נחיל הסוכנים': 'source-theme-souzette',
-    'טומי וורוניקה': 'source-theme-malka',
-    'קני הארפר': 'source-theme-meir',
-    'ME2': 'source-theme-nissim'
+    'עדות בסנאט': 'source-theme-shira',
+    'הפריצה': 'source-theme-raphael'
   };
+
+  const VERONICA_LEGACY_SOURCES = new Set([
+    'ורוניקה (קונגרס)',
+    'ורוניקה',
+    'IM1',
+    'טומי',
+    'נחיל הסוכנים',
+    'טומי וורוניקה',
+    'קני הארפר',
+    'ME2',
+    'ורוניקה ו-IM1',
+    'ורוניקה וקני הארפר',
+    'ורוניקה ואריק'
+  ]);
 
   // --- IndexedDB Database Manager for Durable Local Persistence ---
   const SceneDB = {
@@ -410,11 +418,8 @@
       book.sourceThemeMap = {};
     }
     if (book.id === BOOK_ID_VERONICA) {
-      Object.keys(VERONICA_DEFAULT_THEME_MAP).forEach(k => {
-        if (!book.sourceThemeMap[k]) {
-          book.sourceThemeMap[k] = VERONICA_DEFAULT_THEME_MAP[k];
-        }
-      });
+      book.sourceThemeMap['עדות בסנאט'] = VERONICA_DEFAULT_THEME_MAP['עדות בסנאט'];
+      book.sourceThemeMap['הפריצה'] = VERONICA_DEFAULT_THEME_MAP['הפריצה'];
     }
     if (book.id === BOOK_ID_TOFERET) return;
 
@@ -581,11 +586,26 @@
           createdAt: b.createdAt || new Date().toISOString(),
           updatedAt: b.updatedAt || new Date().toISOString(),
           isBuiltin: Boolean(b.isBuiltin),
+          veronicaSourcesMigratedV2: Boolean(b.veronicaSourcesMigratedV2),
           sourceThemeMap: (b.sourceThemeMap && typeof b.sourceThemeMap === 'object') ? { ...b.sourceThemeMap } : {},
           scenes: sanitizeScenes(Array.isArray(b.scenes) ? b.scenes : [])
         };
         if (book.id === BOOK_ID_TOFERET) {
           book.scenes = mergeLatestDefaults(book.scenes);
+        }
+        if (book.id === BOOK_ID_VERONICA && !book.veronicaSourcesMigratedV2) {
+          const hasLegacy = book.scenes.some(s => VERONICA_LEGACY_SOURCES.has((s.source || '').trim()));
+          if (hasLegacy) {
+            book.scenes = book.scenes.map(s => {
+              const src = (s.source || '').trim();
+              if (src === 'ורוניקה (קונגרס)' || src === 'עדות בסנאט') {
+                return { ...s, source: 'עדות בסנאט' };
+              }
+              return { ...s, source: 'הפריצה' };
+            });
+            book.sourceThemeMap = { ...VERONICA_DEFAULT_THEME_MAP };
+          }
+          book.veronicaSourcesMigratedV2 = true;
         }
         ensureBookThemeMap(book);
         return book;
@@ -632,6 +652,7 @@
         createdAt: now,
         updatedAt: now,
         isBuiltin: true,
+        veronicaSourcesMigratedV2: true,
         sourceThemeMap: { ...VERONICA_DEFAULT_THEME_MAP },
         scenes: veronicaScenes
       };
