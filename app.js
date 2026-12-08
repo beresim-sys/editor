@@ -587,6 +587,7 @@
           updatedAt: b.updatedAt || new Date().toISOString(),
           isBuiltin: Boolean(b.isBuiltin),
           veronicaSourcesMigratedV2: Boolean(b.veronicaSourcesMigratedV2),
+          veronicaStatusesMigratedV3: Boolean(b.veronicaStatusesMigratedV3),
           sourceThemeMap: (b.sourceThemeMap && typeof b.sourceThemeMap === 'object') ? { ...b.sourceThemeMap } : {},
           scenes: sanitizeScenes(Array.isArray(b.scenes) ? b.scenes : [])
         };
@@ -606,6 +607,17 @@
             book.sourceThemeMap = { ...VERONICA_DEFAULT_THEME_MAP };
           }
           book.veronicaSourcesMigratedV2 = true;
+        }
+        if (book.id === BOOK_ID_VERONICA && !book.veronicaStatusesMigratedV3) {
+          book.scenes = book.scenes.map((s, idx) => {
+            const matchNum = (s.id || '').match(/^#?(\d+)$/);
+            const sceneNum = matchNum ? parseInt(matchNum[1], 10) : (idx + 1);
+            if (sceneNum >= 5 && sceneNum <= 20 && (!s.pov || s.pov.trim() === '')) {
+              return { ...s, pov: 'לכתוב את הסצנה' };
+            }
+            return s;
+          });
+          book.veronicaStatusesMigratedV3 = true;
         }
         ensureBookThemeMap(book);
         return book;
@@ -653,6 +665,7 @@
         updatedAt: now,
         isBuiltin: true,
         veronicaSourcesMigratedV2: true,
+        veronicaStatusesMigratedV3: true,
         sourceThemeMap: { ...VERONICA_DEFAULT_THEME_MAP },
         scenes: veronicaScenes
       };
