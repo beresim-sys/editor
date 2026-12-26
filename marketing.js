@@ -356,21 +356,23 @@
     const name = String(rawName || '').trim();
     if (!name) return B().getActiveBook() || books[0];
 
-    // 1. Exact title match
+    // 1. Canonical alias mapping: "שלוש טבעות על צלקת" -> "תופרת הגורלות"
+    if (B().isToferetAlias && B().isToferetAlias(name)) {
+      const toferet = books.find(b => b.id === B().BOOK_ID_TOFERET || B().isToferetAlias(b.title));
+      if (toferet) return toferet;
+    }
+
+    // 2. Exact title match
     const exact = books.find(b => b.title.trim() === name);
     if (exact) return exact;
 
-    // 2. Built-in aliases ("שלוש טבעות על צלקת" <-> "תופרת הגורלות", "שלום ורוניקה")
-    if (name.includes('שלוש טבעות') || name.includes('תופרת')) {
-      const toferet = books.find(b => b.id === B().BOOK_ID_TOFERET);
-      if (toferet) return toferet;
-    }
+    // 3. Veronica alias match
     if (name.includes('ורוניקה')) {
       const veronica = books.find(b => b.id === B().BOOK_ID_VERONICA);
       if (veronica) return veronica;
     }
 
-    // 3. Partial match
+    // 4. Partial match
     const partial = books.find(b => b.title.includes(name) || name.includes(b.title));
     if (partial) return partial;
 
@@ -1718,12 +1720,19 @@
         if (!id && !title && !content && !date && !notes && !bookName) continue;
 
         const targetBook = matchBookByImportedName(bookName);
+        const canonicalBookTitle = targetBook
+          ? targetBook.title
+          : (B().normalizeBookTitleAlias ? B().normalizeBookTitleAlias(bookName) : bookName);
+        const wasAliased = Boolean(bookName && canonicalBookTitle && bookName !== canonicalBookTitle);
+
         parsedRows.push({
           targetBookId: targetBook ? targetBook.id : null,
-          targetBookTitle: targetBook ? targetBook.title : bookName,
+          targetBookTitle: canonicalBookTitle,
+          sourceBookName: bookName,
+          wasAliased,
           item: {
             id: id || `MKT-${String(parsedRows.length + 1).padStart(3, '0')}`,
-            bookName: bookName || (targetBook ? targetBook.title : ''),
+            bookName: canonicalBookTitle,
             date,
             time,
             activityType: activityType || 'פוסט',
@@ -1749,18 +1758,28 @@
       mktState.pendingImportRows = parsedRows;
       mktState.pendingImportFileName = fileName;
 
-      // Build breakdown by book
+      // Build breakdown by book (noting alias mappings like "שלוש טבעות על צלקת" -> "תופרת הגורלות")
       const countsByBook = new Map();
+      const aliasSourcesByBook = new Map();
       const dates = [];
       parsedRows.forEach(row => {
         const key = row.targetBookTitle || 'ספר פעיל';
         countsByBook.set(key, (countsByBook.get(key) || 0) + 1);
+        if (row.wasAliased && row.sourceBookName) {
+          if (!aliasSourcesByBook.has(key)) aliasSourcesByBook.set(key, new Set());
+          aliasSourcesByBook.get(key).add(row.sourceBookName);
+        }
         if (isValidYMD(row.item.date)) dates.push(row.item.date);
       });
       dates.sort();
 
       const breakdownHtml = Array.from(countsByBook.entries())
-        .map(([title, cnt]) => `• <strong>${esc(title)}</strong>: ${cnt} פעילויות`)
+        .map(([title, cnt]) => {
+          const aliases = aliasSourcesByBook.has(title)
+            ? ` <span style="color:var(--text-muted);font-size:0.82em;">(שויך אוטומטית מ-"${esc(Array.from(aliasSourcesByBook.get(title)).join('", "'))}")</span>`
+            : '';
+          return `• <strong>${esc(title)}</strong>${aliases}: ${cnt} פעילויות`;
+        })
         .join('<br>');
 
       els.excelDropzone.classList.add('has-file');

@@ -14,6 +14,23 @@
   const BOOK_ID_TOFERET = 'toferet-hagorlot';
   const BOOK_ID_VERONICA = 'shalom-veronica';
   const BOOK_ID_ALL_MARKETING = '__all_marketing__';
+  const BOOK_TITLE_TOFERET = 'תופרת הגורלות';
+  const TOFERET_TITLE_ALIASES = ['שלוש טבעות על צלקת', 'שלוש טבעות'];
+
+  function isToferetAlias(name) {
+    const s = String(name || '').trim();
+    if (!s) return false;
+    return s === BOOK_TITLE_TOFERET ||
+      s.includes(BOOK_TITLE_TOFERET) ||
+      TOFERET_TITLE_ALIASES.some(alias => s.includes(alias));
+  }
+
+  function normalizeBookTitleAlias(name) {
+    const s = String(name || '').trim();
+    if (!s) return '';
+    if (isToferetAlias(s)) return BOOK_TITLE_TOFERET;
+    return s;
+  }
 
   const MARKETING_VALID_STATUSES = [
     'רעיון',
@@ -48,9 +65,12 @@
       }
       seenIds.add(id);
 
+      const rawBookName = (obj.bookName && typeof obj.bookName === 'string') ? obj.bookName.trim() : fallbackBookName;
+      const normalizedBookName = normalizeBookTitleAlias(rawBookName || fallbackBookName);
+
       return {
         id,
-        bookName: (obj.bookName && typeof obj.bookName === 'string') ? obj.bookName.trim() : fallbackBookName,
+        bookName: normalizedBookName,
         date: (obj.date && typeof obj.date === 'string') ? obj.date.trim() : '',
         time: (obj.time && typeof obj.time === 'string') ? obj.time.trim() : '',
         activityType: (obj.activityType && typeof obj.activityType === 'string') ? obj.activityType.trim() : 'פוסט',
@@ -790,9 +810,13 @@
     const validBooks = raw.books
       .filter(b => b && typeof b === 'object' && b.id && b.title)
       .map(b => {
+        const rawTitle = String(b.title).trim() || 'ספר ללא שם';
+        const canonicalTitle = (b.id === BOOK_ID_TOFERET || isToferetAlias(rawTitle))
+          ? BOOK_TITLE_TOFERET
+          : rawTitle;
         const book = {
           id: String(b.id),
-          title: String(b.title).trim() || 'ספר ללא שם',
+          title: canonicalTitle,
           createdAt: b.createdAt || new Date().toISOString(),
           updatedAt: b.updatedAt || new Date().toISOString(),
           isBuiltin: Boolean(b.isBuiltin),
@@ -800,7 +824,7 @@
           veronicaStatusesMigratedV3: Boolean(b.veronicaStatusesMigratedV3),
           sourceThemeMap: (b.sourceThemeMap && typeof b.sourceThemeMap === 'object') ? { ...b.sourceThemeMap } : {},
           scenes: sanitizeScenes(Array.isArray(b.scenes) ? b.scenes : []),
-          marketingItems: sanitizeMarketingItems(Array.isArray(b.marketingItems) ? b.marketingItems : [], String(b.title).trim() || 'ספר ללא שם')
+          marketingItems: sanitizeMarketingItems(Array.isArray(b.marketingItems) ? b.marketingItems : [], canonicalTitle)
         };
         if (book.id === BOOK_ID_TOFERET) {
           book.scenes = mergeLatestDefaults(book.scenes);
@@ -836,16 +860,40 @@
 
     if (validBooks.length === 0) return null;
 
+    // Merge any duplicate alias book ("שלוש טבעות על צלקת") into canonical "תופרת הגורלות"
+    const canonicalToferet = validBooks.find(b => b.id === BOOK_ID_TOFERET);
+    let deduplicatedBooks = validBooks;
+    if (canonicalToferet) {
+      deduplicatedBooks = validBooks.filter(b => {
+        if (b.id !== BOOK_ID_TOFERET && isToferetAlias(b.title)) {
+          if (Array.isArray(b.marketingItems) && b.marketingItems.length > 0) {
+            const existingIds = new Set(canonicalToferet.marketingItems.map(i => i.id));
+            b.marketingItems.forEach(item => {
+              if (!existingIds.has(item.id)) {
+                canonicalToferet.marketingItems.push({ ...item, bookName: BOOK_TITLE_TOFERET });
+                existingIds.add(item.id);
+              }
+            });
+          }
+          if ((!canonicalToferet.scenes || canonicalToferet.scenes.length === 0) && Array.isArray(b.scenes) && b.scenes.length > 0) {
+            canonicalToferet.scenes = b.scenes;
+          }
+          return false;
+        }
+        return true;
+      });
+    }
+
     const deletedBuiltinIds = Array.isArray(raw.deletedBuiltinIds) ? raw.deletedBuiltinIds : [];
-    const activeBookId = validBooks.some(b => b.id === raw.activeBookId)
+    const activeBookId = deduplicatedBooks.some(b => b.id === raw.activeBookId)
       ? raw.activeBookId
-      : validBooks[0].id;
+      : deduplicatedBooks[0].id;
 
     return {
       version: 1,
       activeBookId,
       deletedBuiltinIds,
-      books: validBooks
+      books: deduplicatedBooks
     };
   }
 
@@ -1097,7 +1145,7 @@
     }
   }
 
-  function parseWorkbookToScenes(workbook, preserveStatusFromScenes = null) {
+  function parseWorkbookToScenes(workbook, preserveStatusFromScenes = null, targetBook = null) {
     if (!workbook || !workbook.SheetNames || workbook.SheetNames.length === 0) return [];
 
     const firstSheetName = workbook.SheetNames[0];
@@ -1110,6 +1158,7 @@
 
     const mapKey = (headerName) => {
       const h = headerName.toLowerCase();
+      if (h.includes('שם הספר') || h === 'ספר' || h === 'book' || h === 'book_name') return 'bookName';
       if (h.includes('מזהה') || h.includes('קוד') || h.includes('מספר') || h === 'id' || h.includes('scene_id')) return 'id';
       if (h.includes('כותרת') || h.includes('שם סצנה') || h === 'title') return 'title';
       if (h.includes('מבט') || h.includes('דמות') || h === 'pov' || h.includes('סטטוס') || h === 'status') return 'pov';
@@ -1127,10 +1176,20 @@
       if (field) headerMap[field] = idx;
     });
 
+    const targetBookCanonical = targetBook
+      ? (targetBook.id === BOOK_ID_TOFERET ? BOOK_TITLE_TOFERET : normalizeBookTitleAlias(targetBook.title))
+      : '';
+
     const parsedScenes = [];
+    const unfilteredScenes = [];
     for (let i = 1; i < jsonRows.length; i++) {
       const row = jsonRows[i];
       if (!row || row.length === 0) continue;
+
+      const rawBookName = headerMap.bookName !== undefined && row[headerMap.bookName]
+        ? String(row[headerMap.bookName]).trim()
+        : '';
+      const rowBookCanonical = rawBookName ? normalizeBookTitleAlias(rawBookName) : '';
 
       const rawId = headerMap.id !== undefined && row[headerMap.id] ? String(row[headerMap.id]).trim() : '';
       const title = headerMap.title !== undefined && row[headerMap.title] ? String(row[headerMap.title]).trim() : '';
@@ -1142,7 +1201,7 @@
 
       if (!title && !summary && !location && !rawId) continue;
 
-      const id = rawId || `#${parsedScenes.length + 1}`;
+      const id = rawId || `#${unfilteredScenes.length + 1}`;
 
       let pov = '';
       if (headerMap.pov !== undefined) {
@@ -1154,23 +1213,31 @@
         }
       }
 
-      parsedScenes.push({
+      const sceneObj = {
         id,
-        title: title || `סצנה ${parsedScenes.length + 1}`,
+        title: title || `סצנה ${unfilteredScenes.length + 1}`,
         pov,
         location,
         time,
         summary,
         revealedInfo,
         source
-      });
+      };
+
+      unfilteredScenes.push(sceneObj);
+
+      if (!targetBookCanonical || !rowBookCanonical || rowBookCanonical === targetBookCanonical) {
+        parsedScenes.push(sceneObj);
+      }
     }
 
-    return sanitizeScenes(parsedScenes);
+    const finalScenes = parsedScenes.length > 0 ? parsedScenes : unfilteredScenes;
+    return sanitizeScenes(finalScenes);
   }
 
   function parseWorkbook(workbook) {
-    const parsedScenes = parseWorkbookToScenes(workbook, state.scenes);
+    const activeBook = getActiveBook();
+    const parsedScenes = parseWorkbookToScenes(workbook, state.scenes, activeBook);
     if (parsedScenes.length > 0) {
       state.scenes = parsedScenes;
       state.originalScenes = JSON.parse(JSON.stringify(state.scenes));
@@ -2172,9 +2239,10 @@
         if (elements.newBookExcelStatus) {
           elements.newBookExcelStatus.textContent = `✓ הקובץ "${file.name}" נטען — נמצאו ${parsedScenes.length} סצנות מוכנות לספר החדש!`;
         }
-        // Auto-suggest book title from filename if title input is empty
+        // Auto-suggest book title from filename if title input is empty (mapping "שלוש טבעות על צלקת" -> "תופרת הגורלות")
         if (elements.inputNewBookTitle && !elements.inputNewBookTitle.value.trim()) {
-          elements.inputNewBookTitle.value = file.name.replace(/\.(xlsx|xls)$/i, '').trim();
+          const suggested = file.name.replace(/\.(xlsx|xls)$/i, '').trim();
+          elements.inputNewBookTitle.value = normalizeBookTitleAlias(suggested);
         }
       } catch (err) {
         console.error('Error reading Excel file for new book:', err);
@@ -2186,16 +2254,41 @@
 
   function handleNewBookFormSubmit(e) {
     e.preventDefault();
-    const title = elements.inputNewBookTitle ? elements.inputNewBookTitle.value.trim() : '';
-    if (!title) {
+    const rawTitle = elements.inputNewBookTitle ? elements.inputNewBookTitle.value.trim() : '';
+    if (!rawTitle) {
       showToast('יש להזין שם לספר החדש', 'warning');
       return;
     }
 
+    const title = normalizeBookTitleAlias(rawTitle);
     const now = new Date().toISOString();
     const scenes = Array.isArray(state.pendingNewBookScenes)
       ? sanitizeScenes(state.pendingNewBookScenes)
       : [];
+
+    // Route "שלוש טבעות על צלקת" directly to existing "תופרת הגורלות" book instead of duplicating
+    if (isToferetAlias(rawTitle)) {
+      const existingToferet = state.library.books.find(b => b.id === BOOK_ID_TOFERET || isToferetAlias(b.title));
+      if (existingToferet) {
+        if (scenes.length > 0) {
+          if (!confirm(`"${rawTitle}" משויך לספר "${existingToferet.title}".\nלהחליף את הסצנות בספר "${existingToferet.title}" ב-${scenes.length} הסצנות מהקובץ?`)) {
+            return;
+          }
+          existingToferet.scenes = scenes;
+          existingToferet.updatedAt = now;
+          ensureBookThemeMap(existingToferet);
+        }
+        closeAllModals();
+        switchBook(existingToferet.id, { silent: true });
+        showToast(
+          scenes.length > 0
+            ? `הסצנות מ-"${rawTitle}" שויכו ועודכנו בספר "${existingToferet.title}" (${scenes.length} סצנות)!`
+            : `"${rawTitle}" משויך לספר "${existingToferet.title}" — עברת אליו.`,
+          'success'
+        );
+        return;
+      }
+    }
 
     const newBook = {
       id: generateBookId(title),
@@ -2376,7 +2469,7 @@
       try {
         const data = new Uint8Array(ev.target.result);
         const workbook = XLSX.read(data, { type: 'array' });
-        const parsedScenes = parseWorkbookToScenes(workbook, book.scenes);
+        const parsedScenes = parseWorkbookToScenes(workbook, book.scenes, book);
         if (parsedScenes.length === 0) {
           showToast('לא נמצאו סצנות תקינות בקובץ האקסל', 'warning');
           return;
@@ -2865,7 +2958,10 @@
     BOOK_ID_TOFERET,
     BOOK_ID_VERONICA,
     BOOK_ID_ALL_MARKETING,
+    BOOK_TITLE_TOFERET,
     MARKETING_VALID_STATUSES,
+    isToferetAlias,
+    normalizeBookTitleAlias,
     getLibrary: () => state.library,
     getBooks: () => state.library.books || [],
     getActiveBook: () => getActiveBook(),
