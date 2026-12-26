@@ -805,6 +805,13 @@
     return [];
   }
 
+  function getDefaultToferetMarketingItems() {
+    if (typeof DEFAULT_MARKETING_ITEMS !== 'undefined' && Array.isArray(DEFAULT_MARKETING_ITEMS)) {
+      return sanitizeMarketingItems(JSON.parse(JSON.stringify(DEFAULT_MARKETING_ITEMS)), BOOK_TITLE_TOFERET);
+    }
+    return [];
+  }
+
   function normalizeLibraryObject(raw) {
     if (!raw || typeof raw !== 'object' || !Array.isArray(raw.books)) return null;
     const validBooks = raw.books
@@ -822,12 +829,19 @@
           isBuiltin: Boolean(b.isBuiltin),
           veronicaSourcesMigratedV2: Boolean(b.veronicaSourcesMigratedV2),
           veronicaStatusesMigratedV3: Boolean(b.veronicaStatusesMigratedV3),
+          marketingSeededV1: Boolean(b.marketingSeededV1),
           sourceThemeMap: (b.sourceThemeMap && typeof b.sourceThemeMap === 'object') ? { ...b.sourceThemeMap } : {},
           scenes: sanitizeScenes(Array.isArray(b.scenes) ? b.scenes : []),
           marketingItems: sanitizeMarketingItems(Array.isArray(b.marketingItems) ? b.marketingItems : [], canonicalTitle)
         };
         if (book.id === BOOK_ID_TOFERET) {
           book.scenes = mergeLatestDefaults(book.scenes);
+          if (!book.marketingSeededV1) {
+            if (book.marketingItems.length === 0) {
+              book.marketingItems = getDefaultToferetMarketingItems();
+            }
+            book.marketingSeededV1 = true;
+          }
         }
         if (book.id === BOOK_ID_VERONICA && !book.veronicaSourcesMigratedV2) {
           const hasLegacy = book.scenes.some(s => VERONICA_LEGACY_SOURCES.has((s.source || '').trim()));
@@ -909,9 +923,10 @@
         createdAt: now,
         updatedAt: now,
         isBuiltin: true,
+        marketingSeededV1: true,
         sourceThemeMap: {},
         scenes: toferetScenes,
-        marketingItems: []
+        marketingItems: getDefaultToferetMarketingItems()
       };
       library.books.unshift(book);
     }
