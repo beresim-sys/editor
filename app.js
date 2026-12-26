@@ -13,6 +13,57 @@
   // --- Built-in Book IDs ---
   const BOOK_ID_TOFERET = 'toferet-hagorlot';
   const BOOK_ID_VERONICA = 'shalom-veronica';
+  const BOOK_ID_ALL_MARKETING = '__all_marketing__';
+
+  const MARKETING_VALID_STATUSES = [
+    'רעיון',
+    'בכתיבה/עריכה',
+    'מוכן לפרסום',
+    'פורסם'
+  ];
+
+  function normalizeMarketingStatus(rawStatus) {
+    const s = (rawStatus !== undefined && rawStatus !== null) ? String(rawStatus).trim() : '';
+    if (!s) return 'רעיון';
+    if (MARKETING_VALID_STATUSES.includes(s)) return s;
+    if (s === 'נכתב' || s.includes('כתיבה') || s.includes('עריכה')) return 'בכתיבה/עריכה';
+    if (s === 'תוזמן' || s.includes('מוכן') || s.includes('מתוזמן')) return 'מוכן לפרסום';
+    if (s.includes('פורסם') || s.includes('בוצע')) return 'פורסם';
+    return 'רעיון';
+  }
+
+  function sanitizeMarketingItems(items, fallbackBookName = '') {
+    if (!Array.isArray(items)) return [];
+    const seenIds = new Set();
+    return items.map((item, idx) => {
+      const obj = (item && typeof item === 'object') ? item : {};
+      let id = (obj.id !== undefined && obj.id !== null) ? String(obj.id).trim() : '';
+      if (!id || seenIds.has(id)) {
+        let num = idx + 1;
+        id = `MKT-${String(num).padStart(3, '0')}`;
+        while (seenIds.has(id)) {
+          num++;
+          id = `MKT-${String(num).padStart(3, '0')}`;
+        }
+      }
+      seenIds.add(id);
+
+      return {
+        id,
+        bookName: (obj.bookName && typeof obj.bookName === 'string') ? obj.bookName.trim() : fallbackBookName,
+        date: (obj.date && typeof obj.date === 'string') ? obj.date.trim() : '',
+        time: (obj.time && typeof obj.time === 'string') ? obj.time.trim() : '',
+        activityType: (obj.activityType && typeof obj.activityType === 'string') ? obj.activityType.trim() : 'פוסט',
+        audience: (obj.audience && typeof obj.audience === 'string') ? obj.audience.trim() : '',
+        platform: (obj.platform && typeof obj.platform === 'string') ? obj.platform.trim() : '',
+        status: normalizeMarketingStatus(obj.status),
+        title: (obj.title && typeof obj.title === 'string') ? obj.title.trim() : '',
+        content: (obj.content && typeof obj.content === 'string') ? obj.content.trim() : '',
+        notes: (obj.notes && typeof obj.notes === 'string') ? obj.notes.trim() : '',
+        linkedSceneId: (obj.linkedSceneId && typeof obj.linkedSceneId === 'string') ? obj.linkedSceneId.trim() : ''
+      };
+    });
+  }
 
   // --- Shared 8-Color Source Theme Palette (matches style.css) ---
   const SOURCE_THEME_PALETTE = [
@@ -272,7 +323,9 @@
     editingSceneId: null,
     pendingNewBookScenes: null,
     pendingNewBookFileName: '',
-    updatingExcelBookId: null
+    updatingExcelBookId: null,
+    activeTab: 'scenes', // 'scenes' | 'marketing'
+    isAllBooksMarketing: false
   };
 
   /**
@@ -353,6 +406,12 @@
     // Multi-Book Library Elements
     booksTabsContainer: document.getElementById('booksTabsContainer'),
     activeBookHeading: document.getElementById('activeBookHeading'),
+    activeBookTagline: document.getElementById('activeBookTagline'),
+    tabModeScenes: document.getElementById('tabModeScenes'),
+    tabModeMarketing: document.getElementById('tabModeMarketing'),
+    tabScenesCount: document.getElementById('tabScenesCount'),
+    tabMarketingCount: document.getElementById('tabMarketingCount'),
+    mktSaveStatusIndicator: document.getElementById('mktSaveStatusIndicator'),
     btnNewBook: document.getElementById('btnNewBook'),
     btnManageBooks: document.getElementById('btnManageBooks'),
     newBookModal: document.getElementById('newBookModal'),
@@ -381,21 +440,93 @@
     return state.library.books.find(b => b.id === state.library.activeBookId) || state.library.books[0] || null;
   }
 
-  function getBookIdFromHash() {
-    const hash = window.location.hash || '';
-    const match = hash.match(/book=([^&]+)/);
-    return match ? decodeURIComponent(match[1]) : null;
+  function getHashState() {
+    const hash = (window.location.hash || '').replace(/^#/, '');
+    const params = {};
+    hash.split('&').forEach(pair => {
+      const [k, v] = pair.split('=');
+      if (k && v !== undefined) {
+        try {
+          params[decodeURIComponent(k)] = decodeURIComponent(v);
+        } catch (e) {
+          params[k] = v;
+        }
+      }
+    });
+    return {
+      bookId: params.book || null,
+      tab: params.tab === 'marketing' ? 'marketing' : (params.tab === 'scenes' ? 'scenes' : null)
+    };
   }
 
-  function setBookHash(bookId) {
-    if (!bookId) return;
-    const newHash = `#book=${encodeURIComponent(bookId)}`;
+  function getBookIdFromHash() {
+    return getHashState().bookId;
+  }
+
+  function setBookHash(bookId, tabOverride = null) {
+    const targetBookId = state.isAllBooksMarketing ? 'all-marketing' : (bookId || state.library.activeBookId);
+    if (!targetBookId) return;
+    const targetTab = tabOverride || state.activeTab || 'scenes';
+    const newHash = targetTab === 'marketing'
+      ? `#book=${encodeURIComponent(targetBookId)}&tab=marketing`
+      : `#book=${encodeURIComponent(targetBookId)}`;
     if (window.location.hash !== newHash) {
       try {
         window.history.replaceState(null, '', newHash);
       } catch (e) {
         window.location.hash = newHash;
       }
+    }
+  }
+
+  function getTotalMarketingCount() {
+    return (state.library.books || []).reduce((sum, b) => {
+      return sum + (Array.isArray(b.marketingItems) ? b.marketingItems.length : 0);
+    }, 0);
+  }
+
+  function notifyMarketingContextChanged() {
+    if (window.MarketingCalendar && typeof window.MarketingCalendar.onContextChanged === 'function') {
+      window.MarketingCalendar.onContextChanged();
+    }
+  }
+
+  function setWorkspaceTab(tab, { updateHash = true } = {}) {
+    const targetTab = tab === 'marketing' ? 'marketing' : 'scenes';
+    if (targetTab === 'scenes' && state.isAllBooksMarketing) {
+      state.isAllBooksMarketing = false;
+    }
+    state.activeTab = targetTab;
+    document.body.classList.toggle('mode-marketing', state.activeTab === 'marketing');
+
+    if (updateHash) {
+      setBookHash(state.library.activeBookId, state.activeTab);
+    }
+
+    updateBookHeaderUI();
+    if (state.activeTab === 'marketing') {
+      notifyMarketingContextChanged();
+    }
+  }
+
+  function switchToAllBooksMarketing({ updateHash = true, silent = false } = {}) {
+    const activeBook = getActiveBook();
+    if (activeBook) {
+      activeBook.scenes = state.scenes;
+    }
+    state.isAllBooksMarketing = true;
+    state.activeTab = 'marketing';
+    document.body.classList.add('mode-marketing');
+
+    if (updateHash) {
+      setBookHash('all-marketing', 'marketing');
+    }
+
+    updateBookHeaderUI();
+    notifyMarketingContextChanged();
+
+    if (!silent) {
+      showToast('תצוגת לוח שיווק משולבת — כל הספרים (לבדיקת התנגשויות תאריכים)', 'info');
     }
   }
 
@@ -435,11 +566,60 @@
 
   function updateBookHeaderUI() {
     const activeBook = getActiveBook();
-    if (!activeBook) return;
+    const totalMktCount = getTotalMarketingCount();
+    const isAllMkt = state.isAllBooksMarketing;
+    const isMarketingMode = state.activeTab === 'marketing';
+
     if (elements.activeBookHeading) {
-      elements.activeBookHeading.textContent = activeBook.title;
+      elements.activeBookHeading.textContent = isAllMkt
+        ? 'שיווק — כל הספרים'
+        : (activeBook ? activeBook.title : 'תופרת הגורלות');
     }
-    document.title = `${activeBook.title} | לוח עריכה וסידור סצנות לספר`;
+
+    if (elements.activeBookTagline) {
+      if (isMarketingMode) {
+        elements.activeBookTagline.textContent = isAllMkt
+          ? 'לוח שיווק משולב לכל הספרים • בדיקת התנגשויות תאריכים, תזמון, קנבן והסטות'
+          : 'לוח שיווק לספר • לוח שנה חודשי, ציר זמן, קנבן, אוטומציית muze ומעקב ספוילרים';
+      } else {
+        elements.activeBookTagline.textContent = 'לוח עריכת סצנות לספר • סידור עלילתי, מעקב סטטוס, מקום, זמן וחשיפת מידע';
+      }
+    }
+
+    if (elements.tabModeScenes) {
+      elements.tabModeScenes.classList.toggle('active', !isMarketingMode);
+      elements.tabModeScenes.title = isAllMkt
+        ? `חזור לעריכת סצנות בספר "${activeBook ? activeBook.title : ''}"`
+        : 'מצב עריכת סצנות';
+    }
+    if (elements.tabModeMarketing) {
+      elements.tabModeMarketing.classList.toggle('active', isMarketingMode);
+    }
+    if (elements.tabScenesCount) {
+      elements.tabScenesCount.textContent = String(state.scenes.length);
+    }
+    if (elements.tabMarketingCount) {
+      const mktCount = isAllMkt
+        ? totalMktCount
+        : (activeBook && Array.isArray(activeBook.marketingItems) ? activeBook.marketingItems.length : 0);
+      elements.tabMarketingCount.textContent = String(mktCount);
+    }
+
+    if (isMarketingMode && elements.dataSourceBadge) {
+      const mktCount = isAllMkt
+        ? totalMktCount
+        : (activeBook && Array.isArray(activeBook.marketingItems) ? activeBook.marketingItems.length : 0);
+      updateDataSourceBadge(isAllMkt
+        ? `כל הספרים (${mktCount} פעילויות שיווק)`
+        : `${activeBook ? activeBook.title : ''} (${mktCount} פעילויות שיווק)`);
+    } else if (!isMarketingMode && activeBook && elements.dataSourceBadge) {
+      updateDataSourceBadge(`${activeBook.title} (${state.scenes.length} סצנות)`);
+    }
+
+    document.title = isMarketingMode
+      ? `${isAllMkt ? 'שיווק — כל הספרים' : (activeBook ? activeBook.title : '')} | לוח שיווק`
+      : `${activeBook ? activeBook.title : ''} | לוח עריכה וסידור סצנות לספר`;
+
     renderBooksBar();
   }
 
@@ -447,25 +627,49 @@
     if (!elements.booksTabsContainer) return;
     const books = state.library.books || [];
     const activeId = state.library.activeBookId;
+    const isAllMkt = state.isAllBooksMarketing;
+    const isMarketingMode = state.activeTab === 'marketing';
+    const totalMkt = getTotalMarketingCount();
 
-    elements.booksTabsContainer.innerHTML = books.map(book => {
-      const isActive = book.id === activeId;
-      const count = Array.isArray(book.scenes) ? book.scenes.length : 0;
+    const bookButtonsHtml = books.map(book => {
+      const isActive = !isAllMkt && book.id === activeId;
+      const sceneCount = Array.isArray(book.scenes) ? book.scenes.length : 0;
+      const mktCount = Array.isArray(book.marketingItems) ? book.marketingItems.length : 0;
+      const shownCount = isMarketingMode ? mktCount : sceneCount;
       return `
         <button type="button"
                 class="book-tab ${isActive ? 'active' : ''}"
                 data-book-id="${escapeHtml(book.id)}"
-                title="עבור לספר ${escapeHtml(book.title)} (${count} סצנות)">
+                title="עבור לספר ${escapeHtml(book.title)} (${sceneCount} סצנות • ${mktCount} פעילויות שיווק)">
           <span>${escapeHtml(book.title)}</span>
-          <span class="book-tab-count">${count}</span>
+          <span class="book-tab-count">${shownCount}</span>
         </button>
       `;
     }).join('');
 
+    const allMarketingBtnHtml = `
+      <span class="books-bar-divider" aria-hidden="true"></span>
+      <button type="button"
+              class="book-tab book-tab-all-marketing ${isAllMkt ? 'active' : ''}"
+              data-book-id="${BOOK_ID_ALL_MARKETING}"
+              title="תצוגת לוח שנה משולבת לכל הספרים לבדיקת התנגשויות תאריכים (${totalMkt} פעילויות)">
+        <span>📅 שיווק — כל הספרים</span>
+        <span class="book-tab-count">${totalMkt}</span>
+      </button>
+    `;
+
+    elements.booksTabsContainer.innerHTML = bookButtonsHtml + allMarketingBtnHtml;
+
     elements.booksTabsContainer.querySelectorAll('.book-tab').forEach(btn => {
       btn.addEventListener('click', () => {
         const targetId = btn.dataset.bookId;
-        if (targetId && targetId !== state.library.activeBookId) {
+        if (targetId === BOOK_ID_ALL_MARKETING) {
+          if (!state.isAllBooksMarketing) {
+            switchToAllBooksMarketing();
+          }
+          return;
+        }
+        if (targetId && (targetId !== state.library.activeBookId || state.isAllBooksMarketing)) {
           switchBook(targetId);
         }
       });
@@ -481,9 +685,11 @@
       prevBook.scenes = state.scenes;
     }
 
+    state.isAllBooksMarketing = false;
     state.library.activeBookId = targetBook.id;
     state.scenes = sanitizeScenes(targetBook.scenes || []);
     targetBook.scenes = state.scenes;
+    targetBook.marketingItems = sanitizeMarketingItems(targetBook.marketingItems || [], targetBook.title);
     state.originalScenes = JSON.parse(JSON.stringify(state.scenes));
     ensureBookThemeMap(targetBook);
 
@@ -499,16 +705,20 @@
     if (elements.sourceFilterSelect) elements.sourceFilterSelect.value = 'all';
 
     if (updateHash) {
-      setBookHash(targetBook.id);
+      setBookHash(targetBook.id, state.activeTab);
     }
 
     updateBookHeaderUI();
     renderApp();
+    notifyMarketingContextChanged();
     saveData(false);
-    updateDataSourceBadge(`${targetBook.title} (${state.scenes.length} סצנות)`);
 
     if (!silent) {
-      showToast(`עברת לספר "${targetBook.title}" (${state.scenes.length} סצנות)`, 'info');
+      if (state.activeTab === 'marketing') {
+        showToast(`עברת ללוח השיווק של "${targetBook.title}" (${targetBook.marketingItems.length} פעילויות)`, 'info');
+      } else {
+        showToast(`עברת לספר "${targetBook.title}" (${state.scenes.length} סצנות)`, 'info');
+      }
     }
   }
 
@@ -589,7 +799,8 @@
           veronicaSourcesMigratedV2: Boolean(b.veronicaSourcesMigratedV2),
           veronicaStatusesMigratedV3: Boolean(b.veronicaStatusesMigratedV3),
           sourceThemeMap: (b.sourceThemeMap && typeof b.sourceThemeMap === 'object') ? { ...b.sourceThemeMap } : {},
-          scenes: sanitizeScenes(Array.isArray(b.scenes) ? b.scenes : [])
+          scenes: sanitizeScenes(Array.isArray(b.scenes) ? b.scenes : []),
+          marketingItems: sanitizeMarketingItems(Array.isArray(b.marketingItems) ? b.marketingItems : [], String(b.title).trim() || 'ספר ללא שם')
         };
         if (book.id === BOOK_ID_TOFERET) {
           book.scenes = mergeLatestDefaults(book.scenes);
@@ -651,7 +862,8 @@
         updatedAt: now,
         isBuiltin: true,
         sourceThemeMap: {},
-        scenes: toferetScenes
+        scenes: toferetScenes,
+        marketingItems: []
       };
       library.books.unshift(book);
     }
@@ -667,7 +879,8 @@
         veronicaSourcesMigratedV2: true,
         veronicaStatusesMigratedV3: true,
         sourceThemeMap: { ...VERONICA_DEFAULT_THEME_MAP },
-        scenes: veronicaScenes
+        scenes: veronicaScenes,
+        marketingItems: []
       };
       ensureBookThemeMap(book);
       library.books.push(book);
@@ -735,28 +948,39 @@
     await ensureBuiltinBooksInLibrary(loadedLibrary);
     state.library = loadedLibrary;
 
-    // Respect URL hash (#book=...) if valid
-    const hashBookId = getBookIdFromHash();
-    if (hashBookId && state.library.books.some(b => b.id === hashBookId)) {
-      state.library.activeBookId = hashBookId;
-    } else if (!state.library.books.some(b => b.id === state.library.activeBookId)) {
-      state.library.activeBookId = state.library.books[0].id;
+    // Respect URL hash (#book=...&tab=...) if valid
+    const hashState = getHashState();
+    if (hashState.bookId === 'all-marketing') {
+      state.isAllBooksMarketing = true;
+      state.activeTab = 'marketing';
+    } else {
+      if (hashState.bookId && state.library.books.some(b => b.id === hashState.bookId)) {
+        state.library.activeBookId = hashState.bookId;
+      } else if (!state.library.books.some(b => b.id === state.library.activeBookId)) {
+        state.library.activeBookId = state.library.books[0].id;
+      }
+      if (hashState.tab === 'marketing') {
+        state.activeTab = 'marketing';
+      }
     }
 
     const activeBook = getActiveBook();
     state.scenes = sanitizeScenes(activeBook ? activeBook.scenes : []);
     if (activeBook) {
       activeBook.scenes = state.scenes;
+      activeBook.marketingItems = sanitizeMarketingItems(activeBook.marketingItems || [], activeBook.title);
       ensureBookThemeMap(activeBook);
-      setBookHash(activeBook.id);
+      setBookHash(activeBook.id, state.activeTab);
     }
     state.originalScenes = JSON.parse(JSON.stringify(state.scenes));
+    document.body.classList.toggle('mode-marketing', state.activeTab === 'marketing');
 
     updateBookHeaderUI();
     renderApp();
+    notifyMarketingContextChanged();
     saveData(false);
 
-    if (activeBook) {
+    if (activeBook && state.activeTab !== 'marketing') {
       updateDataSourceBadge(`${sourceLabel} (${state.scenes.length} סצנות)`);
       if (elements.saveStatusIndicator) {
         elements.saveStatusIndicator.textContent = `✓ נטען הספר "${activeBook.title}" (${state.scenes.length} סצנות)`;
@@ -989,8 +1213,30 @@
         const bookLabel = activeBook ? `"${activeBook.title}" • ` : '';
         elements.saveStatusIndicator.textContent = `✓ נשמר לאחרונה ב-${timeStr} (${bookLabel}${state.scenes.length} סצנות)`;
       }
+      if (elements.mktSaveStatusIndicator) {
+        const totalMkt = getTotalMarketingCount();
+        elements.mktSaveStatusIndicator.textContent = `✓ נשמר אוטומטית ב-${timeStr} (${totalMkt} פעילויות שיווק בספרייה)`;
+      }
+      if (elements.tabScenesCount) {
+        elements.tabScenesCount.textContent = String(state.scenes.length);
+      }
+      if (elements.tabMarketingCount) {
+        const mktCount = state.isAllBooksMarketing
+          ? getTotalMarketingCount()
+          : (activeBook && Array.isArray(activeBook.marketingItems) ? activeBook.marketingItems.length : 0);
+        elements.tabMarketingCount.textContent = String(mktCount);
+      }
       if (elements.dataSourceBadge) {
-        elements.dataSourceBadge.textContent = `סדר שמור פעיל ומגובה (${state.scenes.length} סצנות)`;
+        if (state.activeTab === 'marketing') {
+          const mktCount = state.isAllBooksMarketing
+            ? getTotalMarketingCount()
+            : (activeBook && Array.isArray(activeBook.marketingItems) ? activeBook.marketingItems.length : 0);
+          elements.dataSourceBadge.textContent = state.isAllBooksMarketing
+            ? `לוח שיווק מאוחד שמור ומגובה (${mktCount} פעילויות)`
+            : `לוח שיווק שמור ומגובה (${mktCount} פעילויות)`;
+        } else {
+          elements.dataSourceBadge.textContent = `סדר שמור פעיל ומגובה (${state.scenes.length} סצנות)`;
+        }
         elements.dataSourceBadge.style.background = "#ecfdf5";
         elements.dataSourceBadge.style.color = "#047857";
         elements.dataSourceBadge.style.borderColor = "#a7f3d0";
@@ -1002,7 +1248,8 @@
           if (elements.saveBtnText) elements.saveBtnText.textContent = 'שמור שינויים';
           if (elements.btnSaveChanges) elements.btnSaveChanges.classList.remove('saved-pulse');
         }, 2000);
-        showToast(`כל השינויים בספר "${activeBook ? activeBook.title : ''}" נשמרו בהצלחה!`, 'success');
+        const targetLabel = state.isAllBooksMarketing ? 'כל הספרים' : `"${activeBook ? activeBook.title : ''}"`;
+        showToast(`כל השינויים ב-${targetLabel} נשמרו בהצלחה!`, 'success');
       }
     } catch (e) {
       console.error('Failed to save to localStorage', e);
@@ -1957,7 +2204,8 @@
       updatedAt: now,
       isBuiltin: false,
       sourceThemeMap: {},
-      scenes
+      scenes,
+      marketingItems: []
     };
     ensureBookThemeMap(newBook);
 
@@ -1992,6 +2240,7 @@
     elements.libraryBooksList.innerHTML = books.map(book => {
       const isActive = book.id === activeId;
       const count = Array.isArray(book.scenes) ? book.scenes.length : 0;
+      const mktCount = Array.isArray(book.marketingItems) ? book.marketingItems.length : 0;
       const updated = formatHebrewDate(book.updatedAt);
       return `
         <div class="library-book-item ${isActive ? 'is-active' : ''}" data-book-id="${escapeHtml(book.id)}">
@@ -2001,7 +2250,7 @@
               ${isActive ? '<span class="library-active-badge">פעיל כעת</span>' : ''}
             </div>
             <div class="library-book-sub">
-              ${count} סצנות${updated ? ` • עודכן לאחרונה: ${escapeHtml(updated)}` : ''}
+              ${count} סצנות • ${mktCount} פעילויות שיווק${updated ? ` • עודכן לאחרונה: ${escapeHtml(updated)}` : ''}
             </div>
           </div>
           <div class="library-book-actions">
@@ -2049,6 +2298,7 @@
     book.title = newTitle.trim();
     book.updatedAt = new Date().toISOString();
     updateBookHeaderUI();
+    notifyMarketingContextChanged();
     saveData(false);
     renderLibraryBooksList();
     showToast(`שם הספר עודכן ל-"${book.title}"`, 'success');
@@ -2066,7 +2316,8 @@
       updatedAt: now,
       isBuiltin: false,
       sourceThemeMap: { ...(book.sourceThemeMap || {}) },
-      scenes: JSON.parse(JSON.stringify(book.scenes || []))
+      scenes: JSON.parse(JSON.stringify(book.scenes || [])),
+      marketingItems: JSON.parse(JSON.stringify(book.marketingItems || []))
     };
     ensureBookThemeMap(copyBook);
     state.library.books.push(copyBook);
@@ -2102,6 +2353,7 @@
     } else {
       saveData(false);
       renderBooksBar();
+      notifyMarketingContextChanged();
     }
     renderLibraryBooksList();
     showToast(`הספר "${book.title}" נמחק מהספרייה`, 'info');
@@ -2170,6 +2422,7 @@
     state.originalScenes = JSON.parse(JSON.stringify(state.scenes));
     updateBookHeaderUI();
     renderApp();
+    notifyMarketingContextChanged();
     saveData(true);
     renderLibraryBooksList();
     showToast(`שוחזרה הספרייה המלאה בהצלחה (${state.library.books.length} ספרים)!`, 'success');
@@ -2487,10 +2740,29 @@
       });
     }
 
+    // Workspace Mode Tabs ("עריכת סצנות" / "לוח שיווק")
+    if (elements.tabModeScenes) {
+      elements.tabModeScenes.addEventListener('click', () => {
+        setWorkspaceTab('scenes');
+      });
+    }
+    if (elements.tabModeMarketing) {
+      elements.tabModeMarketing.addEventListener('click', () => {
+        setWorkspaceTab('marketing');
+      });
+    }
+
     window.addEventListener('hashchange', () => {
-      const hashBookId = getBookIdFromHash();
-      if (hashBookId && hashBookId !== state.library.activeBookId && state.library.books.some(b => b.id === hashBookId)) {
-        switchBook(hashBookId, { updateHash: false, silent: true });
+      const hashState = getHashState();
+      if (hashState.bookId === 'all-marketing') {
+        switchToAllBooksMarketing({ updateHash: false, silent: true });
+        return;
+      }
+      if (hashState.bookId && (hashState.bookId !== state.library.activeBookId || state.isAllBooksMarketing) && state.library.books.some(b => b.id === hashState.bookId)) {
+        switchBook(hashState.bookId, { updateHash: false, silent: true });
+      }
+      if (hashState.tab && hashState.tab !== state.activeTab) {
+        setWorkspaceTab(hashState.tab, { updateHash: false });
       }
     });
 
@@ -2587,6 +2859,49 @@
       saveData(false);
     });
   }
+
+  // Expose clean integration bridge for marketing.js
+  window.SceneEditorBridge = {
+    BOOK_ID_TOFERET,
+    BOOK_ID_VERONICA,
+    BOOK_ID_ALL_MARKETING,
+    MARKETING_VALID_STATUSES,
+    getLibrary: () => state.library,
+    getBooks: () => state.library.books || [],
+    getActiveBook: () => getActiveBook(),
+    isAllBooksMarketing: () => state.isAllBooksMarketing,
+    getActiveTab: () => state.activeTab,
+    setWorkspaceTab: (tab, opts) => setWorkspaceTab(tab, opts),
+    switchBook: (bookId, opts) => switchBook(bookId, opts),
+    switchToAllBooksMarketing: (opts) => switchToAllBooksMarketing(opts),
+    saveLibrary: (isManual = false) => saveData(isManual),
+    refreshHeaderUI: () => updateBookHeaderUI(),
+    sanitizeMarketingItems,
+    normalizeMarketingStatus,
+    openModal,
+    closeAllModals,
+    showToast,
+    downloadFile,
+    escapeHtml,
+    getSafeFilePrefix,
+    jumpToScene: (bookId, sceneId) => {
+      if (!bookId || !sceneId) return;
+      if (state.isAllBooksMarketing || state.library.activeBookId !== bookId) {
+        switchBook(bookId, { silent: true });
+      }
+      setWorkspaceTab('scenes');
+      setTimeout(() => {
+        const card = elements.scenesContainer && elements.scenesContainer.querySelector(`.scene-card[data-id="${CSS.escape(sceneId)}"]`);
+        if (card) {
+          card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          card.classList.add('scene-card-highlight');
+          setTimeout(() => card.classList.remove('scene-card-highlight'), 2400);
+        } else {
+          openEditModal(sceneId);
+        }
+      }, 120);
+    }
+  };
 
   document.addEventListener('DOMContentLoaded', init);
 })();

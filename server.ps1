@@ -77,18 +77,53 @@ while ($listener.IsListening) {
         return $data
     }
 
-    # API Endpoint: Serve current project Excel file directly
-    if ($req.HttpMethod -eq "GET" -and ($urlPath -eq "/api/excel" -or $urlPath -like "*excel*" -or $urlPath.EndsWith(".xlsx"))) {
-        $xlsx = Get-ChildItem -Path $root -Filter "*.xlsx" | Select-Object -First 1
+    # API Endpoint: Serve marketing schedule Excel file directly
+    if ($req.HttpMethod -eq "GET" -and $urlPath -eq "/api/marketing-excel") {
+        $mktPath = Join-Path $root "טבלת תזמון שיווק הספרים לאתר המעקב.xlsx"
+        $xlsx = if (Test-Path -LiteralPath $mktPath -PathType Leaf) {
+            Get-Item -LiteralPath $mktPath
+        } else {
+            Get-ChildItem -Path $root -Filter "*שיווק*.xlsx" | Select-Object -First 1
+        }
+        if ($xlsx) {
+            try {
+                $bytes = ReadBytesShared($xlsx.FullName)
+                $res.ContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                $res.AddHeader("Content-Disposition", "inline; filename=`"marketing.xlsx`"")
+                $res.AddHeader("Cache-Control", "no-cache, no-store, must-revalidate")
+                $res.ContentLength64 = $bytes.Length
+                $res.OutputStream.Write($bytes, 0, $bytes.Length)
+                $res.StatusCode = 200
+                Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Served Marketing Excel file: $($xlsx.Name) ($($bytes.Length) bytes)" -ForegroundColor Green
+            } catch {
+                Write-Host "Error serving Marketing Excel file: $_" -ForegroundColor Red
+                $res.StatusCode = 500
+            }
+            $res.Close()
+            continue
+        } else {
+            $res.StatusCode = 404
+            $res.Close()
+            continue
+        }
+    }
+
+    # API Endpoint: Serve current project scenes Excel file directly
+    if ($req.HttpMethod -eq "GET" -and $urlPath -eq "/api/excel") {
+        $scenesXlsxPath = Join-Path $root "סצנות לספר.xlsx"
+        $xlsx = if (Test-Path -LiteralPath $scenesXlsxPath -PathType Leaf) {
+            Get-Item -LiteralPath $scenesXlsxPath
+        } else {
+            Get-ChildItem -Path $root -Filter "*.xlsx" | Where-Object { $_.Name -notlike "*שיווק*" } | Select-Object -First 1
+        }
         if ($xlsx) {
             try {
                 $bytes = ReadBytesShared($xlsx.FullName)
                 $res.ContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 $res.AddHeader("Content-Disposition", "inline; filename=`"scenes.xlsx`"")
                 $res.AddHeader("Cache-Control", "no-cache, no-store, must-revalidate")
-                $res.AddHeader("Cache-Control", "no-cache, no-store, must-revalidate")
-            $res.ContentLength64 = $bytes.Length
-            $res.OutputStream.Write($bytes, 0, $bytes.Length)
+                $res.ContentLength64 = $bytes.Length
+                $res.OutputStream.Write($bytes, 0, $bytes.Length)
                 $res.StatusCode = 200
                 Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Served Excel file: $($xlsx.Name) ($($bytes.Length) bytes)" -ForegroundColor Green
             } catch {

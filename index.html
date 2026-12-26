@@ -10,7 +10,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@300;400;500;600;700;800&family=Heebo:wght@400;500;700;800&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="style.css?v=36">
+  <link rel="stylesheet" href="style.css?v=38">
+  <link rel="stylesheet" href="marketing.css?v=38">
 </head>
 <body>
 
@@ -61,30 +62,52 @@
               </svg>
             </div>
             <div class="brand-titles">
-              <h1>
-                <span id="activeBookHeading">תופרת הגורלות</span>
-                <span class="source-pill" id="dataSourceBadge">טוען סצנות...</span>
-              </h1>
-              <span class="tagline">לוח עריכת סצנות לספר • סידור עלילתי, מעקב סטטוס, מקום, זמן וחשיפת מידע</span>
+              <div class="brand-heading-row">
+                <h1>
+                  <span id="activeBookHeading">תופרת הגורלות</span>
+                  <span class="source-pill" id="dataSourceBadge">טוען סצנות...</span>
+                </h1>
+                <div class="workspace-mode-tabs" role="tablist" aria-label="מצב עבודה">
+                  <button type="button" role="tab" class="workspace-mode-tab active" id="tabModeScenes" data-mode="scenes">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10"/>
+                    </svg>
+                    <span>עריכת סצנות</span>
+                    <span class="workspace-tab-count" id="tabScenesCount">0</span>
+                  </button>
+                  <button type="button" role="tab" class="workspace-mode-tab" id="tabModeMarketing" data-mode="marketing">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+                      <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+                      <line x1="16" y1="2" x2="16" y2="6"/>
+                      <line x1="8" y1="2" x2="8" y2="6"/>
+                      <line x1="3" y1="10" x2="21" y2="10"/>
+                    </svg>
+                    <span>לוח שיווק</span>
+                    <span class="workspace-tab-count" id="tabMarketingCount">0</span>
+                  </button>
+                </div>
+              </div>
+              <span class="tagline" id="activeBookTagline">לוח עריכת סצנות לספר • סידור עלילתי, מעקב סטטוס, מקום, זמן וחשיפת מידע</span>
             </div>
           </div>
 
           <div class="header-actions">
-            <button class="btn btn-save" id="btnSaveChanges" title="שמור את סדר הסצנות והשינויים בדפדפן (נשמר אוטומטית גם בכל פעולה)">
+            <button class="btn btn-save" id="btnSaveChanges" title="שמור את כל השינויים בדפדפן (נשמר אוטומטית גם בכל פעולה)">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" width="18" height="18">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
               </svg>
               <span id="saveBtnText">שמור שינויים</span>
             </button>
 
-            <button class="btn btn-secondary" id="btnExport" title="ייצוא הסדר החדש או העתקה ללוח">
+            <!-- Scene-Mode Header Actions -->
+            <button class="btn btn-secondary scenes-only-el" id="btnExport" title="ייצוא הסדר החדש או העתקה ללוח">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/>
               </svg>
               <span>ייצוא הסדר החדש</span>
             </button>
 
-            <button class="btn btn-secondary" id="btnImportBackup" title="טעינת סדר סצנות מקובץ גיבוי (JSON)">
+            <button class="btn btn-secondary scenes-only-el" id="btnImportBackup" title="טעינת סדר סצנות מקובץ גיבוי (JSON)">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m4-8l-4-4m0 0l-4 4m4-4v12"/>
               </svg>
@@ -92,18 +115,47 @@
             </button>
             <input type="file" id="backupFileInput" accept=".json" style="display: none;">
 
-            <button class="btn btn-secondary" id="btnAddScene" title="הוסף סצנה חדשה ללוח">
+            <button class="btn btn-secondary scenes-only-el" id="btnAddScene" title="הוסף סצנה חדשה ללוח">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
               </svg>
               <span>סצנה חדשה</span>
             </button>
+
+            <!-- Marketing-Mode Header Actions -->
+            <button class="btn btn-secondary marketing-only-el" id="btnMktShiftDates" title="הזזת תאריכי פעילויות שיווק בטווח ימים (+/-)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+              </svg>
+              <span>הזזת תאריכים</span>
+            </button>
+
+            <button class="btn btn-secondary marketing-only-el" id="btnMktImportExcel" title="ייבוא פעילויות שיווק מקובץ אקסל (גיליון1)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0l-4 4m4-4v12"/>
+              </svg>
+              <span>ייבוא מאקסל</span>
+            </button>
+
+            <button class="btn btn-secondary marketing-only-el" id="btnMktExport" title="ייצוא לוח השיווק ל-CSV (UTF-8 עם BOM) או JSON">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+              </svg>
+              <span>ייצוא CSV / JSON</span>
+            </button>
+
+            <button class="btn btn-primary marketing-only-el" id="btnMktAddActivity" title="הוסף פעילות שיווק חדשה">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+              </svg>
+              <span>פעילות חדשה</span>
+            </button>
           </div>
         </div>
       </header>
 
-      <!-- Toolbar: Search, Filters, and View Modes -->
-      <section class="toolbar-section">
+      <!-- Toolbar: Search, Filters, and View Modes (Scenes Only) -->
+      <section class="toolbar-section scenes-only-el">
         <div class="toolbar-inner">
           <!-- Search Input -->
           <div class="search-wrapper">
@@ -160,8 +212,8 @@
         </div>
       </section>
 
-      <!-- Dedicated Source Quick Buttons Bar -->
-      <div class="source-filter-row">
+      <!-- Dedicated Source Quick Buttons Bar (Scenes Only) -->
+      <div class="source-filter-row scenes-only-el">
         <div class="source-filter-inner">
           <div class="source-filter-label" title="ניתן לבחור מספר מקורות יחד באמצעות לחיצה עם מקש Ctrl (או Cmd)">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
@@ -173,10 +225,48 @@
           </div>
         </div>
       </div>
+
+      <!-- Marketing Toolbar: Search, Multi-Filters, and 3 View Modes (Marketing Only) -->
+      <section class="mkt-toolbar-section marketing-only-el">
+        <div class="mkt-toolbar-inner">
+          <div class="mkt-filters-row">
+            <div class="search-wrapper mkt-search-wrapper">
+              <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+              </svg>
+              <input type="text" id="mktSearchInput" class="search-input" placeholder="חיפוש פעילויות (כותרת, מזהה, תוכן, הערות, קהל, פלטפורמה)..." aria-label="חיפוש פעילויות שיווק">
+              <button id="mktSearchClearBtn" class="search-clear-btn" title="נקה חיפוש">&times;</button>
+            </div>
+
+            <!-- Multi-Select Filter Dropdowns -->
+            <div class="mkt-ms-dropdown" id="mktFilterBook" data-filter-key="books"></div>
+            <div class="mkt-ms-dropdown" id="mktFilterType" data-filter-key="types"></div>
+            <div class="mkt-ms-dropdown" id="mktFilterAudience" data-filter-key="audiences"></div>
+            <div class="mkt-ms-dropdown" id="mktFilterPlatform" data-filter-key="platforms"></div>
+            <div class="mkt-ms-dropdown" id="mktFilterStatus" data-filter-key="statuses"></div>
+          </div>
+
+          <!-- Marketing View Mode Switcher -->
+          <div class="view-mode-group" aria-label="תצוגת לוח שיווק">
+            <button id="mktViewCalendarBtn" class="view-mode-btn active" title="לוח שנה חודשי עם גרירה בין ימים">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+              <span>לוח שנה</span>
+            </button>
+            <button id="mktViewListBtn" class="view-mode-btn" title="רשימה / ציר זמן כרונולוגי">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>
+              <span>רשימה</span>
+            </button>
+            <button id="mktViewKanbanBtn" class="view-mode-btn" title="לוח קנבן לפי סטטוס ביצוע עם גרירה בין עמודות">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="5" height="18" rx="1"/><rect x="10" y="3" width="5" height="12" rx="1"/><rect x="17" y="3" width="4" height="15" rx="1"/></svg>
+              <span>קנבן</span>
+            </button>
+          </div>
+        </div>
+      </section>
     </div>
 
-    <!-- Quick Status / Info Bar -->
-    <div class="status-bar">
+    <!-- Quick Status / Info Bar (Scenes Only) -->
+    <div class="status-bar scenes-only-el">
       <div class="stats-left">
         <span class="stat-pill">סה"כ סצנות: <strong id="totalScenesCount">165</strong></span>
         <span id="filteredCountDisplay" style="color: var(--primary); font-weight: 700;"></span>
@@ -191,8 +281,8 @@
       </div>
     </div>
 
-    <!-- Main Content Area -->
-    <main class="content-area">
+    <!-- Main Content Area (Scenes Only) -->
+    <main class="content-area scenes-only-el">
       <!-- Container for Scene Cards -->
       <div id="scenesContainer" class="scenes-container grid-view">
         <!-- Rendered by app.js -->
@@ -206,6 +296,30 @@
         <h3>לא נמצאו סצנות תואמות לסינון</h3>
         <p>נסה לשנות את מילות החיפוש או לאפס את הסינונים שנבחרו.</p>
         <button class="btn btn-secondary" onclick="document.getElementById('clearFiltersBtn').click()">נקה את כל הסינונים</button>
+      </div>
+    </main>
+
+    <!-- Marketing Status Bar (Marketing Only) -->
+    <div class="mkt-status-bar marketing-only-el">
+      <div class="stats-left">
+        <span class="stat-pill">סה"כ פעילויות: <strong id="mktTotalCount">0</strong></span>
+        <span id="mktFilteredCountDisplay" style="color: var(--primary); font-weight: 700;"></span>
+        <span id="mktConflictBadge" style="display: none;"></span>
+        <span class="active-filter-badge" id="mktActiveFilterBadge" style="display: none;">
+          <span id="mktActiveFilterText"></span>
+          <a href="javascript:void(0)" id="mktClearFiltersBtn" class="clear-filters-link">(נקה סינונים)</a>
+        </span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+        <span id="mktSaveStatusIndicator" class="save-status-indicator">✓ נשמר אוטומטית בספרייה</span>
+        <span style="font-size: 0.8rem; color: var(--text-dim);">💡 גרור פעילויות בין ימים בלוח השנה או בין עמודות בקנבן</span>
+      </div>
+    </div>
+
+    <!-- Marketing Main Content Area (Marketing Only) -->
+    <main class="mkt-content-area marketing-only-el" id="mktMainWorkspace">
+      <div id="mktViewContainer">
+        <!-- Rendered by marketing.js -->
       </div>
     </main>
   </div>
@@ -459,15 +573,286 @@
     </div>
   </div>
 
+  <!-- ==========================================================================
+       MODAL 5: Add / Edit Marketing Activity
+       ========================================================================== -->
+  <div class="modal-overlay" id="mktActivityModal" role="dialog" aria-modal="true">
+    <div class="modal-content modal-content-wide">
+      <div class="modal-header">
+        <h3 id="mktModalTitle">פעילות שיווק חדשה</h3>
+        <button class="modal-close-btn" aria-label="סגור">&times;</button>
+      </div>
+      <form id="mktActivityForm">
+        <div class="modal-body">
+          <div class="form-row">
+            <div class="form-group">
+              <label for="mktInputId">מזהה פעילות (ID):</label>
+              <input type="text" id="mktInputId" class="form-input" required placeholder="למשל MKT-001">
+            </div>
+            <div class="form-group" style="flex: 1.5;">
+              <label for="mktInputBook">שם הספר:</label>
+              <select id="mktInputBook" class="form-input" required></select>
+            </div>
+            <div class="form-group">
+              <label for="mktInputStatus">סטטוס ביצוע:</label>
+              <select id="mktInputStatus" class="form-input" required>
+                <option value="רעיון">רעיון</option>
+                <option value="בכתיבה/עריכה">בכתיבה/עריכה</option>
+                <option value="מוכן לפרסום">מוכן לפרסום</option>
+                <option value="פורסם">פורסם</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="mktInputDate">תאריך (YYYY-MM-DD):</label>
+              <input type="date" id="mktInputDate" class="form-input">
+            </div>
+            <div class="form-group">
+              <label for="mktInputTime">שעה (HH:mm):</label>
+              <input type="time" id="mktInputTime" class="form-input">
+            </div>
+            <div class="form-group">
+              <label for="mktInputType">סוג פעילות:</label>
+              <select id="mktInputType" class="form-input" required>
+                <option value="פוסט">פוסט</option>
+                <option value="רילס">רילס</option>
+                <option value="סטורי">סטורי</option>
+                <option value="קרוסלה">קרוסלה</option>
+                <option value="ניוזלטר">ניוזלטר</option>
+                <option value="השקה">השקה</option>
+                <option value="הרצאה">הרצאה</option>
+                <option value="אירוע">אירוע</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="mktInputAudience">קהל יעד:</label>
+              <input type="text" id="mktInputAudience" class="form-input" list="mktAudienceDatalist" placeholder="למשל: קהל כללי / סלוניקי ולדינו / תפירה ורקמה">
+              <datalist id="mktAudienceDatalist">
+                <option value="קהל כללי"></option>
+                <option value="סלוניקי ולדינו"></option>
+                <option value="תפירה ורקמה"></option>
+                <option value="מיילדות ואחיות"></option>
+                <option value="דוברי עברית בחו&quot;ל"></option>
+                <option value="חובבי מד&quot;ב/טכנו-מתח"></option>
+              </datalist>
+            </div>
+            <div class="form-group" style="flex: 1.5;">
+              <label for="mktInputPlatform">פלטפורמה:</label>
+              <input type="text" id="mktInputPlatform" class="form-input" list="mktPlatformDatalist" placeholder="ניתן לעריכה ידנית או מילוי אוטומטי (muze)">
+              <datalist id="mktPlatformDatalist">
+                <option value="Meta Business Suite (עמוד עסקי, פרופיל פרטי וקבוצות - אוטומציית muze)"></option>
+                <option value="Meta Business Suite + יוטיוב (אוטומציית muze)"></option>
+                <option value="פייסבוק"></option>
+                <option value="אינסטגרם"></option>
+                <option value="רשימת תפוצה"></option>
+                <option value="אתר/בלוג"></option>
+                <option value="אתר האירוע"></option>
+              </datalist>
+              <div id="mktMuzeNotice" class="mkt-muze-notice" style="display: none;">
+                ⚡ פלטפורמה מולאה אוטומטית לפי אוטומציית muze — ניתן לערוך ידנית
+              </div>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="mktInputTitle">כותרת קצרה:</label>
+            <input type="text" id="mktInputTitle" class="form-input" required placeholder="כותרת בולטת לפעילות השיווק">
+          </div>
+
+          <div class="form-group">
+            <label for="mktInputContent">תוכן / קישור לדרייב:</label>
+            <textarea id="mktInputContent" class="form-textarea" rows="3" placeholder="טקסט הפוסט, פורמט התוכן או קישור לתיקיית Google Drive"></textarea>
+          </div>
+
+          <div class="form-group">
+            <label for="mktInputNotes">הערות:</label>
+            <textarea id="mktInputNotes" class="form-textarea" rows="2" placeholder="הנחיות ויזואל, CTA, קהל משני או הערות הפקה"></textarea>
+          </div>
+
+          <div class="form-group">
+            <label for="mktInputLinkedScene">קישור לסצנה בספר (אופציונלי — למעקב ספוילרים):</label>
+            <select id="mktInputLinkedScene" class="form-input">
+              <option value="">ללא קישור לסצנה</option>
+            </select>
+            <div id="mktLinkedScenePreview" class="mkt-spoiler-preview" style="display: none;"></div>
+          </div>
+        </div>
+
+        <div class="modal-footer mkt-modal-footer-split">
+          <div class="mkt-modal-footer-group">
+            <button type="button" class="btn mkt-btn-danger" id="btnMktDeleteModal" style="display: none;">
+              <span>מחיקה</span>
+            </button>
+            <button type="button" class="btn btn-secondary" id="btnMktDuplicateModal" style="display: none;">
+              <span>שכפול פעילות</span>
+            </button>
+          </div>
+          <div class="mkt-modal-footer-group">
+            <button type="button" class="btn btn-secondary btn-modal-cancel">ביטול</button>
+            <button type="submit" class="btn btn-primary">שמירה</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==========================================================================
+       MODAL 6: Shift Marketing Dates Tool
+       ========================================================================== -->
+  <div class="modal-overlay" id="mktShiftModal" role="dialog" aria-modal="true">
+    <div class="modal-content modal-content-narrow">
+      <div class="modal-header">
+        <h3>הזזת תאריכי שיווק (Shift)</h3>
+        <button class="modal-close-btn" aria-label="סגור">&times;</button>
+      </div>
+      <form id="mktShiftForm">
+        <div class="modal-body">
+          <div class="form-group">
+            <label>בחר ספרים להסטה (ספר אחד, שניהם או כולם):</label>
+            <div id="mktShiftBooksList" class="mkt-shift-books-list"></div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="mktShiftFromDate">מתאריך (אופציונלי):</label>
+              <input type="date" id="mktShiftFromDate" class="form-input">
+            </div>
+            <div class="form-group">
+              <label for="mktShiftToDate">עד תאריך (אופציונלי):</label>
+              <input type="date" id="mktShiftToDate" class="form-input">
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="mktShiftDays">הסטה בימים (חיובי קדימה, שלילי אחורה):</label>
+            <input type="number" id="mktShiftDays" class="form-input" value="7" step="1" required>
+            <div class="mkt-shift-presets">
+              <button type="button" class="mkt-preset-btn" data-days="-14">-14</button>
+              <button type="button" class="mkt-preset-btn" data-days="-7">-7</button>
+              <button type="button" class="mkt-preset-btn" data-days="-1">-1</button>
+              <button type="button" class="mkt-preset-btn" data-days="1">+1</button>
+              <button type="button" class="mkt-preset-btn" data-days="7">+7</button>
+              <button type="button" class="mkt-preset-btn" data-days="14">+14</button>
+              <button type="button" class="mkt-preset-btn" data-days="30">+30</button>
+            </div>
+          </div>
+
+          <div id="mktShiftPreview" class="mkt-preview-box"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-modal-cancel">ביטול</button>
+          <button type="submit" class="btn btn-primary" id="btnMktApplyShift">החל הזזת תאריכים</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==========================================================================
+       MODAL 7: Import Marketing Excel (.xlsx — גיליון1 only)
+       ========================================================================== -->
+  <div class="modal-overlay" id="mktImportModal" role="dialog" aria-modal="true">
+    <div class="modal-content modal-content-wide">
+      <div class="modal-header">
+        <h3>ייבוא לוח שיווק מאקסל (לשונית "גיליון1")</h3>
+        <button class="modal-close-btn" aria-label="סגור">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="excel-upload-box" id="mktExcelDropzone">
+          <input type="file" id="mktExcelFileInput" accept=".xlsx,.xls" style="display: none;">
+          <div style="display: flex; gap: 0.6rem; flex-wrap: wrap; justify-content: center;">
+            <button type="button" class="btn btn-primary" id="btnMktLoadLocalExcel">
+              <span>טען ישירות מ-"טבלת תזמון שיווק הספרים לאתר המעקב.xlsx"</span>
+            </button>
+            <button type="button" class="btn btn-secondary" id="btnMktPickExcelFile">
+              <span>בחר קובץ .xlsx מהמחשב</span>
+            </button>
+          </div>
+          <div class="excel-upload-status" id="mktExcelImportStatus">
+            נקראת לשונית <strong>"גיליון1"</strong> בלבד, כולל ערכי נוסחאות מחושבים (תאריכים, שעות ופלטפורמות).
+          </div>
+        </div>
+
+        <div id="mktImportPreviewBox" class="mkt-preview-box" style="display: none;"></div>
+
+        <div class="form-group">
+          <label>אופן הייבוא:</label>
+          <div class="mkt-import-mode-group">
+            <label class="mkt-import-radio-card">
+              <input type="radio" name="mktImportMode" value="merge" checked>
+              <div>
+                <strong>מיזוג (Merge)</strong>
+                <span>מעדכן פעילויות קיימות לפי מזהה ID ומוסיף פעילויות חדשות ללא מחיקת פעילויות אחרות.</span>
+              </div>
+            </label>
+            <label class="mkt-import-radio-card">
+              <input type="radio" name="mktImportMode" value="replace">
+              <div>
+                <strong>החלפה (Replace)</strong>
+                <span>מחליף את פעילויות השיווק של הספרים המופיעים בקובץ בנתונים מהאקסל.</span>
+              </div>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-modal-cancel">ביטול</button>
+        <button type="button" class="btn btn-primary" id="btnMktConfirmImport" disabled>בצע ייבוא</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================================================
+       MODAL 8: Export Marketing Schedule (CSV UTF-8 BOM / JSON)
+       ========================================================================== -->
+  <div class="modal-overlay" id="mktExportModal" role="dialog" aria-modal="true">
+    <div class="modal-content modal-content-narrow">
+      <div class="modal-header">
+        <h3 id="mktExportModalTitle">ייצוא לוח השיווק</h3>
+        <button class="modal-close-btn" aria-label="סגור">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size: 0.86rem; color: var(--text-muted);">
+          ניתן לייצא את פעילויות השיווק כטבלת CSV (קידוד UTF-8 עם BOM לפתיחה תקינה באקסל) או כקובץ JSON.
+        </p>
+        <div class="form-group">
+          <label for="mktExportScopeSelect">טווח ייצוא:</label>
+          <select id="mktExportScopeSelect" class="form-input">
+            <option value="filtered">התצוגה המסוננת הנוכחית</option>
+            <option value="current">כל הפעילויות בתצוגה הנוכחית (ספר פעיל / כל הספרים)</option>
+            <option value="all">כל פעילויות השיווק של כל הספרים בספרייה</option>
+          </select>
+        </div>
+        <div id="mktExportCountInfo" class="mkt-preview-box"></div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+          <button type="button" class="btn btn-primary" id="btnMktDownloadCsv">
+            <span>הורד CSV (UTF-8 + BOM)</span>
+          </button>
+          <button type="button" class="btn btn-secondary" id="btnMktDownloadJson">
+            <span>הורד JSON</span>
+          </button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-modal-cancel">סגור</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notification Container -->
   <div class="toast-container" id="toastContainer"></div>
 
   <!-- Libraries & Data -->
   <!-- SheetJS for local Excel parsing -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <script src="excel-data.js?v=36"></script>
-  <script src="scenes-data.js?v=36"></script>
-  <script src="veronica-data.js?v=36"></script>
-  <script src="app.js?v=36"></script>
+  <script src="excel-data.js?v=38"></script>
+  <script src="scenes-data.js?v=38"></script>
+  <script src="veronica-data.js?v=38"></script>
+  <script src="app.js?v=38"></script>
+  <script src="marketing.js?v=38"></script>
 </body>
 </html>
