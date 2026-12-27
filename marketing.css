@@ -919,7 +919,7 @@ body:not(.mode-marketing) .marketing-only-el {
 
 .mkt-kanban-col[data-status="רעיון"] .mkt-kanban-col-header { border-top-color: #64748b; }
 .mkt-kanban-col[data-status="בכתיבה/עריכה"] .mkt-kanban-col-header { border-top-color: #f59e0b; }
-.mkt-kanban-col[data-status="מוכן לפרסום"] .mkt-kanban-col-header { border-top-color: #4f46e5; }
+.mkt-kanban-col[data-status="תוזמן"] .mkt-kanban-col-header { border-top-color: #4f46e5; }
 .mkt-kanban-col[data-status="פורסם"] .mkt-kanban-col-header { border-top-color: #10b981; }
 
 .mkt-kanban-col-title {

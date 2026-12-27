@@ -35,7 +35,7 @@
   const MARKETING_VALID_STATUSES = [
     'רעיון',
     'בכתיבה/עריכה',
-    'מוכן לפרסום',
+    'תוזמן',
     'פורסם'
   ];
 
@@ -44,7 +44,7 @@
     if (!s) return 'רעיון';
     if (MARKETING_VALID_STATUSES.includes(s)) return s;
     if (s === 'נכתב' || s.includes('כתיבה') || s.includes('עריכה')) return 'בכתיבה/עריכה';
-    if (s === 'תוזמן' || s.includes('מוכן') || s.includes('מתוזמן')) return 'מוכן לפרסום';
+    if (s === 'תוזמן' || s === 'מוכן לפרסום' || s.includes('מוכן') || s.includes('מתוזמן') || s.includes('תוזמן')) return 'תוזמן';
     if (s.includes('פורסם') || s.includes('בוצע')) return 'פורסם';
     return 'רעיון';
   }

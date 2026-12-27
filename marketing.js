@@ -23,7 +23,7 @@
   const STATUSES = [
     'רעיון',
     'בכתיבה/עריכה',
-    'מוכן לפרסום',
+    'תוזמן',
     'פורסם'
   ];
 
@@ -210,7 +210,7 @@
   function getStatusKey(status) {
     const s = (status || '').trim();
     if (s === 'בכתיבה/עריכה') return 'writing';
-    if (s === 'מוכן לפרסום') return 'ready';
+    if (s === 'תוזמן' || s === 'מוכן לפרסום') return 'ready';
     if (s === 'פורסם') return 'published';
     return 'idea';
   }
@@ -776,7 +776,7 @@
         <div class="mkt-cal-legend">
           <span class="mkt-legend-item"><span class="mkt-legend-dot mkt-status-dot-idea"></span>רעיון</span>
           <span class="mkt-legend-item"><span class="mkt-legend-dot mkt-status-dot-writing"></span>בכתיבה/עריכה</span>
-          <span class="mkt-legend-item"><span class="mkt-legend-dot mkt-status-dot-ready"></span>מוכן לפרסום</span>
+          <span class="mkt-legend-item"><span class="mkt-legend-dot mkt-status-dot-ready"></span>תוזמן</span>
           <span class="mkt-legend-item"><span class="mkt-legend-dot mkt-status-dot-published"></span>פורסם</span>
         </div>
       </div>
