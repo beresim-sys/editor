@@ -974,6 +974,7 @@ body.multi-select-mode .source-chip {
 .pov-louisa { background: #fdf4ff; color: #a21caf; border-color: #f5d0fe; }
 .pov-souzette { background: #fdf2f8; color: #be185d; border-color: #fbcfe8; }
 .pov-closed-pill { background: #bae6fd; color: #0c4a6e; border-color: #38bdf8; font-weight: 700; }
+.status-editing-pill { background: #ffedd5; color: #9a3412; border-color: #fb923c; font-weight: 700; }
 .status-deleted-pill { background: #fef9c3; color: #713f12; border-color: #fde047; font-weight: 700; }
 .status-cannibalized-pill { background: #f3e8ff; color: #581c87; border-color: #d8b4fe; font-weight: 700; }
 .pov-generic { background: #f8fafc; color: #475569; border-color: #e2e8f0; }
@@ -1109,6 +1110,31 @@ body.multi-select-mode .source-chip {
   letter-spacing: 0.2px;
 }
 
+/* Status: "בעריכה" - Warm Orange Background with Bold Black Text */
+.pov-info-box.status-editing {
+  background: #ffedd5;
+  border: 1px solid #fdba74;
+  border-right: 4px solid #ea580c;
+  box-shadow: 0 1px 4px rgba(234, 88, 12, 0.18);
+}
+
+.pov-info-box.status-editing .pov-info-header {
+  color: #000000;
+  font-weight: 900;
+}
+
+.pov-info-box.status-editing .pov-info-header svg {
+  color: #000000;
+  stroke-width: 2.5;
+}
+
+.pov-info-box.status-editing .pov-info-body {
+  color: #000000;
+  font-weight: 900;
+  font-size: 0.84rem;
+  letter-spacing: 0.2px;
+}
+
 /* Status: "נמחק" - Pastel Yellow Background with Bold Black Text */
 .pov-info-box.status-deleted {
   background: #fef9c3;
@@ -1200,6 +1226,19 @@ body.multi-select-mode .source-chip {
   background: #ef4444;
   color: #000000;
   border-color: #dc2626;
+  font-weight: 800;
+}
+
+.quick-status-btn.status-btn-editing {
+  background: #ffedd5;
+  border-color: #fdba74;
+  color: #9a3412;
+}
+
+.quick-status-btn.status-btn-editing:hover {
+  background: #fb923c;
+  color: #000000;
+  border-color: #ea580c;
   font-weight: 800;
 }
 

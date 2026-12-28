@@ -829,6 +829,7 @@
           isBuiltin: Boolean(b.isBuiltin),
           veronicaSourcesMigratedV2: Boolean(b.veronicaSourcesMigratedV2),
           veronicaStatusesMigratedV3: Boolean(b.veronicaStatusesMigratedV3),
+          toferetEditingStatusMigratedV4: Boolean(b.toferetEditingStatusMigratedV4),
           marketingSeededV1: Boolean(b.marketingSeededV1),
           sourceThemeMap: (b.sourceThemeMap && typeof b.sourceThemeMap === 'object') ? { ...b.sourceThemeMap } : {},
           scenes: sanitizeScenes(Array.isArray(b.scenes) ? b.scenes : []),
@@ -836,6 +837,10 @@
         };
         if (book.id === BOOK_ID_TOFERET) {
           book.scenes = mergeLatestDefaults(book.scenes);
+          if (!book.toferetEditingStatusMigratedV4) {
+            book.scenes = book.scenes.map(s => ({ ...s, pov: 'בעריכה' }));
+            book.toferetEditingStatusMigratedV4 = true;
+          }
           if (!book.marketingSeededV1) {
             if (book.marketingItems.length === 0) {
               book.marketingItems = getDefaultToferetMarketingItems();
@@ -916,13 +921,14 @@
     const now = new Date().toISOString();
 
     if (!deleted.has(BOOK_ID_TOFERET) && !library.books.some(b => b.id === BOOK_ID_TOFERET)) {
-      const toferetScenes = await loadBuiltinToferetScenes();
+      const toferetScenes = (await loadBuiltinToferetScenes()).map(s => ({ ...s, pov: 'בעריכה' }));
       const book = {
         id: BOOK_ID_TOFERET,
         title: 'תופרת הגורלות',
         createdAt: now,
         updatedAt: now,
         isBuiltin: true,
+        toferetEditingStatusMigratedV4: true,
         marketingSeededV1: true,
         sourceThemeMap: {},
         scenes: toferetScenes,
@@ -1469,6 +1475,7 @@
     if (povText.includes('קניבליזציה')) return 'status-cannibalized-pill';
     if (povText.includes('נמחק')) return 'status-deleted-pill';
     if (povText.includes('לכתוב')) return 'status-write-scene-pill';
+    if (povText.includes('בעריכה')) return 'status-editing-pill';
     if (povText.includes('סגור')) return 'pov-closed-pill';
     if (povText.includes('שרה')) return 'pov-shara';
     if (povText.includes('רפאל שאול')) return 'pov-raphael-shaul';
@@ -1527,6 +1534,7 @@
     const isCannibalized = cleanPov.includes('קניבליזציה');
     const isDeleted = !isCannibalized && cleanPov.includes('נמחק');
     const isWriteScene = cleanPov.includes('לכתוב');
+    const isEditingStatus = cleanPov.includes('בעריכה');
     const isClosedPov = cleanPov === 'סגור';
     let povBoxClass = '';
     if (isCannibalized) {
@@ -1535,6 +1543,8 @@
       povBoxClass = 'status-deleted';
     } else if (isWriteScene) {
       povBoxClass = 'status-write-scene';
+    } else if (isEditingStatus) {
+      povBoxClass = 'status-editing';
     } else if (isClosedPov) {
       povBoxClass = 'pov-closed';
     } else if (!cleanPov) {
@@ -1782,7 +1792,7 @@
     // 2. Exact POV Dropdown
     if (elements.povFilterSelect) {
       const currentExact = state.filters.exactPov;
-      const defaultStatuses = ['לכתוב את הסצנה', 'סגור', 'נמחק', 'נמחק ועבר קניבליזציה'];
+      const defaultStatuses = ['לכתוב את הסצנה', 'בעריכה', 'סגור', 'נמחק', 'נמחק ועבר קניבליזציה'];
       const sceneStatuses = state.scenes.map(s => s.pov).filter(Boolean);
       const allPovs = Array.from(new Set([...defaultStatuses, ...sceneStatuses])).sort();
       elements.povFilterSelect.innerHTML = '<option value="all">כל הסטטוסים</option>' +
